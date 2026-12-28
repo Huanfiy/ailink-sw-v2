@@ -1,0 +1,3 @@
+# Optional Linux template: replace V2_SERIAL with this probe's exact USB serial.
+# DAP needs the raw App device. Do not grant access to Boot, V1 or unrelated ttys.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1209", ATTR{idProduct}=="a152", ATTR{manufacturer}=="ailink", ATTR{product}=="ailink V2", ATTR{serial}=="V2_SERIAL", GROUP="plugdev", MODE="0660"
