@@ -97,7 +97,10 @@ boot_elf = link('boot', boot, soc / 'toolchains/gcc/flash_xip.ld',
                  soc / 'toolchains/gcc/start.S', soc / 'toolchains/reset.c', soc / 'toolchains/trap.c'])
 
 app = base.Clone()
-app.Append(CPPPATH=[str(rtt / 'include'), str(cpu), str(dap), str(arm_dap), 'board/dap'],
+if mode == 'loop':
+    app.Append(CPPDEFINES=['AILINK_UART_LOOP'])
+app.Append(CPPPATH=[str(rtt / 'include'), str(cpu), str(dap), str(arm_dap), 'board/dap',
+                    'applications/usb_bridge'],
            CPPDEFINES=['__RTTHREAD__'],
            LINKFLAGS=['-Wl,--wrap=SW_handler', '-Wl,--wrap=usbd_initialize'])
 kernel = 'clock components cpu_up defunct idle ipc irq kservice object scheduler_comm scheduler_up thread timer'
@@ -107,7 +110,9 @@ app_elf = link('app', app, Path('board/app.ld'),
                 '_app_limit': layout.APP_BASE + layout.APP_SIZE},
                [Path('applications/main.c'), Path('applications/aicli.c'), Path('board/rt_board.c'),
                 Path('board/user_io.c'), Path('applications/usb_app.c'), dap / 'probe.c', dap / 'command.c',
-                arm_dap / 'DAP.c', arm_dap / 'SW_DP.c',
+                arm_dap / 'DAP.c', arm_dap / 'SW_DP.c', Path('board/bridge_uart.c'),
+                Path('applications/usb_bridge/bridge.c'),
+                sdk / 'drivers/src/hpm_dmav2_drv.c',
                 startup / 'startup.c', startup / 'trap.c', startup / 'toolchains/gcc/start.S',
                 startup / 'toolchains/gcc/port_gcc.S', cpu / 'context_gcc.S', cpu / 'interrupt_gcc.S',
                 cpu / 'cpuport.c', cpu / 'trap_common.c'] +

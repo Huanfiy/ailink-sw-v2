@@ -4,7 +4,7 @@ cd -- "$(dirname -- "$0")"
 export PYTHONDONTWRITEBYTECODE=1
 
 usage() {
-    echo 'Usage: ./run.sh build [debug|release]'
+    echo 'Usage: ./run.sh build [debug|release|loop]   # loop is a separate internal UART test image'
     echo '       ./run.sh dev [--boot] [--uid V1_SERIAL]  # programs App; --boot includes Boot'
     echo '       ./run.sh log [capture.uart] [--uid V1_SERIAL]  # live UART0 or offline dump'
     echo '       ./run.sh update <app.bin> [--uid V2_SERIAL]   # USB only, never uses J6'
@@ -50,7 +50,7 @@ fi
 
 case ${actions[0]} in
     build)
-        if (( $# > 1 )) || [[ ${1:-release} != @(release|debug) ]]; then usage >&2; exit 2; fi
+        if (( $# > 1 )) || [[ ${1:-release} != @(release|debug|loop) ]]; then usage >&2; exit 2; fi
         fetch rtt-pkg-hpm-sdk-1.10.0 \
             https://codeload.github.com/hpmicro/rtt-pkg-hpm-sdk/zip/refs/tags/v1.10.0 \
             7552d7b7354c804468e7597c5e2796371bbbd1e692933f85afa8fef183e1fed6
