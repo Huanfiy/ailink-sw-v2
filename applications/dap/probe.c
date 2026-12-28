@@ -8,15 +8,39 @@
 #include "probe.h"
 #include "usb.h"
 
-// A command owns one bulk packet. Unlike CDC, a full IN packet gets no ZLP.
-static USB_NOCACHE_RAM_SECTION USB_MEM_ALIGNX uint8_t rx[DAP_PACKET_SIZE], tx[DAP_PACKET_SIZE];
+// Each endpoint has one active transfer. A second slot lets SWD run while
+// the previous reply is in flight. A full DAP packet never gets a CDC ZLP.
+typedef struct {
+    uint8_t head, tail;
+    uint16_t len[DAP_PACKET_COUNT];
+} queue_t;
+static USB_NOCACHE_RAM_SECTION USB_MEM_ALIGNX uint8_t rx[DAP_PACKET_COUNT][DAP_PACKET_SIZE];
+static USB_NOCACHE_RAM_SECTION USB_MEM_ALIGNX uint8_t tx[DAP_PACKET_COUNT][DAP_PACKET_SIZE];
+static queue_t outq, inq;
 static struct rt_event work;
-static volatile uint16_t mps, received;
-static volatile bool sending;
+static uint16_t mps;
+static bool armed;
 
+static bool full(const queue_t *q)
+{
+    return (uint8_t)(q->head - q->tail) == DAP_PACKET_COUNT;
+}
+
+// Queue metadata is owned by the ISR or by the worker with IRQs masked.
 static void arm(void)
 {
-    if (usbd_ep_start_read(0, DAP_OUT, rx, mps) < 0) {
+    if (!mps || armed || full(&outq)) return;
+    armed = usbd_ep_start_read(0, DAP_OUT, rx[outq.head % DAP_PACKET_COUNT], mps) == 0;
+    if (!armed) {
+        mps = 0;
+        PORT_OFF();
+    }
+}
+
+static void send_next(void)
+{
+    unsigned i = inq.tail % DAP_PACKET_COUNT;
+    if (usbd_ep_start_write(0, DAP_IN, tx[i], inq.len[i]) < 0) {
         mps = 0;
         PORT_OFF();
     }
@@ -26,14 +50,17 @@ static void out_done(uint8_t bus, uint8_t ep, uint32_t length)
 {
     (void)bus;
     (void)ep;
-    if (!mps) return;
-    if (!length || rx[0] == ID_DAP_TransferAbort) {
-        if (length) DAP_TransferAbort = 1;
-        arm();
-        return;
+    if (!armed || !mps) return;
+    armed = false;
+    unsigned i = outq.head % DAP_PACKET_COUNT;
+    if (length && rx[i][0] == ID_DAP_TransferAbort) {
+        DAP_TransferAbort = 1;
+    } else if (length) {
+        outq.len[i] = length;
+        ++outq.head;
+        rt_event_send(&work, 1);
     }
-    received = length; // No free slot: NAK until the worker takes it.
-    rt_event_send(&work, 1);
+    arm();
 }
 
 static void in_done(uint8_t bus, uint8_t ep, uint32_t length)
@@ -41,7 +68,8 @@ static void in_done(uint8_t bus, uint8_t ep, uint32_t length)
     (void)bus;
     (void)ep;
     (void)length;
-    sending = false;
+    if (!mps || inq.tail == inq.head) return;
+    if (++inq.tail != inq.head) send_next();
     rt_event_send(&work, 1);
 }
 
@@ -51,12 +79,54 @@ void probe_event(uint8_t event)
         event != USBD_EVENT_DISCONNECTED && event != USBD_EVENT_DEINIT) return;
     DAP_TransferAbort = 1;
     PORT_OFF();
-    received = mps = 0;
-    sending = false;
-    if (event == USBD_EVENT_CONFIGURED) {
-        mps = usbd_get_ep_mps(0, DAP_OUT);
-        arm();
+    armed = false;
+    outq.head = outq.tail = inq.head = inq.tail = 0;
+    mps = event == USBD_EVENT_CONFIGURED ? usbd_get_ep_mps(0, DAP_OUT) : 0;
+    arm();
+}
+
+static bool process(uint8_t *request, uint32_t *last_session)
+{
+    uint32_t state = board_usb_lock();
+    if (!mps || outq.head == outq.tail || full(&inq)) {
+        board_usb_unlock(state);
+        return false;
     }
+    uint32_t session = control_session();
+    unsigned i = outq.tail++ % DAP_PACKET_COUNT;
+    unsigned j = inq.head % DAP_PACKET_COUNT;
+    uint16_t size = outq.len[i];
+    memcpy(request, rx[i], size);
+    arm(); // Accept another command or TransferAbort during the SWD transfer.
+    uint16_t limit = mps;
+    board_usb_unlock(state);
+
+    if (session != *last_session) {
+        DAP_Setup();
+        *last_session = session;
+    }
+    // Connect is the only operation that enables SWCLK. Serialize this short
+    // transition with reset; never mask USB or DMA interrupts for SWD traffic.
+    bool connect = request[0] == ID_DAP_Connect;
+    if (connect) {
+        state = board_usb_lock();
+        if (session != control_session() || !mps) {
+            board_usb_unlock(state);
+            return true;
+        }
+    }
+    uint16_t length = probe_execute(request, size, tx[j], limit);
+    if (!connect) state = board_usb_lock();
+    if (session == control_session() && mps) {
+        bool idle = inq.head == inq.tail;
+        inq.len[j] = length;
+        ++inq.head;
+        if (idle) send_next();
+    } else {
+        PORT_OFF();
+    }
+    board_usb_unlock(state);
+    return true;
 }
 
 static void worker(void *arg)
@@ -67,32 +137,7 @@ static void worker(void *arg)
     for (;;) {
         rt_uint32_t events;
         rt_event_recv(&work, 1, RT_EVENT_FLAG_OR | RT_EVENT_FLAG_CLEAR, RT_WAITING_FOREVER, &events);
-        uint32_t state = board_usb_lock();
-        if (!received || sending) {
-            board_usb_unlock(state);
-            continue;
-        }
-        uint32_t session = control_session();
-        uint16_t size = received;
-        uint16_t limit = mps;
-        memcpy(request, rx, size);
-        received = 0;
-        arm(); // Allow asynchronous TransferAbort while executing the request.
-        board_usb_unlock(state);
-
-        if (last_session != session) {
-            DAP_Setup();
-            last_session = session;
-        }
-        uint16_t length = probe_execute(request, size, tx, limit);
-        state = board_usb_lock();
-        if (session == control_session() && mps) {
-            sending = usbd_ep_start_write(0, DAP_IN, tx, length) == 0;
-            if (!sending) PORT_OFF();
-        } else {
-            PORT_OFF();
-        }
-        board_usb_unlock(state);
+        while (process(request, &last_session)) {}
     }
 }
 

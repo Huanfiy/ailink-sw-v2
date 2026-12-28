@@ -9,7 +9,7 @@
 #define DAP_DEFAULT_PORT 1U
 #define DAP_DEFAULT_SWJ_CLOCK 1000000U
 #define DAP_PACKET_SIZE 512U
-#define DAP_PACKET_COUNT 1U
+#define DAP_PACKET_COUNT 2U
 #define SWO_UART 0
 #define SWO_MANCHESTER 0
 #define SWO_STREAM 0
@@ -87,12 +87,14 @@ __STATIC_FORCEINLINE uint32_t PIN_SWCLK_TCK_IN(void) { return !!(SWD_DI & SWCLK)
 __STATIC_FORCEINLINE uint32_t PIN_SWDIO_TMS_IN(void) { return !!(SWD_DI & SWDIO); }
 __STATIC_FORCEINLINE uint32_t PIN_SWDIO_IN(void) { return PIN_SWDIO_TMS_IN(); }
 __STATIC_FORCEINLINE void PIN_SWDIO_OUT_DISABLE(void) { SWD_OE.CLEAR = SWDIO; }
-__STATIC_FORCEINLINE void PIN_SWDIO_OUT_ENABLE(void)
+// A bus reset can release SWCLK between checking the port and setting OE.
+__STATIC_FORCEINLINE void enable_if_connected(uint32_t mask)
 {
-    if (SWD_OE.VALUE & SWCLK) {
-        SWD_OE.SET = SWDIO;
-    }
+    uint32_t irq = disable_global_irq(CSR_MSTATUS_MIE_MASK);
+    if (SWD_OE.VALUE & SWCLK) SWD_OE.SET = mask;
+    restore_global_irq(irq & CSR_MSTATUS_MIE_MASK);
 }
+__STATIC_FORCEINLINE void PIN_SWDIO_OUT_ENABLE(void) { enable_if_connected(SWDIO); }
 __STATIC_FORCEINLINE void PIN_SWDIO_OUT(uint32_t bit)
 {
     if (bit & 1U) {
@@ -107,8 +109,8 @@ static inline void PIN_nRESET_OUT(uint32_t bit)
 {
     if (bit & 1U) {
         SWD_OE.CLEAR = NRESET;
-    } else if (SWD_OE.VALUE & SWCLK) {
-        SWD_OE.SET = NRESET;
+    } else {
+        enable_if_connected(NRESET);
     }
 }
 
