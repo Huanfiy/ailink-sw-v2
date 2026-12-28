@@ -15,6 +15,8 @@ cpu = rtt / 'libcpu/risc-v/common'
 sdk = Path('packages/rtt-pkg-hpm-sdk-1.10.0')
 soc = sdk / 'soc/HPM5300/HPM5301'
 usb = rtt / 'components/drivers/usb/cherryusb'
+dap = Path('applications/dap')
+arm_dap = dap / 'reference'
 if not (startup / 'startup.c').is_file():
     sys.exit('Set RTT_ROOT to RT-Thread v5.2.2')
 
@@ -72,7 +74,7 @@ def link(name, env, script, symbols, sources):
             compiler = kernel_env if src.parent == rtt / 'src' else env
         else:
             rel = src
-            compiler = env if src.is_relative_to(sdk) else project_env
+            compiler = env if src.is_relative_to(sdk) or src.parent == arm_dap else project_env
         objects += compiler.Object(str(out / name / rel.with_suffix('.o')), str(src))
     mapfile = str(out / f'{name}.map')
     defs = [f'-Wl,--defsym={key}={value}' for key, value in symbols.items()]
@@ -95,14 +97,17 @@ boot_elf = link('boot', boot, soc / 'toolchains/gcc/flash_xip.ld',
                  soc / 'toolchains/gcc/start.S', soc / 'toolchains/reset.c', soc / 'toolchains/trap.c'])
 
 app = base.Clone()
-app.Append(CPPPATH=[str(rtt / 'include'), str(cpu)], CPPDEFINES=['__RTTHREAD__'],
-           LINKFLAGS=['-Wl,--wrap=SW_handler'])
+app.Append(CPPPATH=[str(rtt / 'include'), str(cpu), str(dap), str(arm_dap), 'board/dap'],
+           CPPDEFINES=['__RTTHREAD__'],
+           LINKFLAGS=['-Wl,--wrap=SW_handler', '-Wl,--wrap=usbd_initialize'])
 kernel = 'clock components cpu_up defunct idle ipc irq kservice object scheduler_comm scheduler_up thread timer'
 klibc = 'kerrno kstdio kstring rt_vsnprintf_tiny'
 app_elf = link('app', app, Path('board/app.ld'),
                {'_app_entry': layout.APP_BASE + layout.PAGE_SIZE,
                 '_app_limit': layout.APP_BASE + layout.APP_SIZE},
                [Path('applications/main.c'), Path('applications/aicli.c'), Path('board/rt_board.c'),
+                Path('applications/usb_app.c'), dap / 'probe.c', dap / 'command.c',
+                arm_dap / 'DAP.c', arm_dap / 'SW_DP.c',
                 startup / 'startup.c', startup / 'trap.c', startup / 'toolchains/gcc/start.S',
                 startup / 'toolchains/gcc/port_gcc.S', cpu / 'context_gcc.S', cpu / 'interrupt_gcc.S',
                 cpu / 'cpuport.c', cpu / 'trap_common.c'] +

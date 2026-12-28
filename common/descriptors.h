@@ -19,3 +19,7 @@
 #define CONTROL_IN (CONTROL_OUT | 0x80)
 
 extern const struct usb_descriptor descriptors;
+
+// App bulk interfaces (independent of the CDC control port numbering).
+#define DAP_OUT 0x03
+#define DAP_IN (DAP_OUT | 0x80)
