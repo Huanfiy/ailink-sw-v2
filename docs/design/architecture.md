@@ -66,7 +66,7 @@ M2 已实现下述启动与升级链路。[实板验收](bringup.md)区分了软
 | 4 / 5 | CDC2 | `06 / 86` | `87` | aicli，纯虚拟，不占 UART0 |
 | 6 | CMSIS-DAP v2 | `03 / 83` | — | PA27 / PA26 / PA10 → SWCLK / SWDIO / nRESET |
 
-端点地址为十六进制。含 EP0 共 8 IN / 5 OUT，低于 [HPM5301 的 16 IN / 16 OUT](https://hpm-sdk.readthedocs.io/zh-cn/latest/api_doc/HPM5300_2HPM5301_2hpm__soc__feature_8h.html)。HS / FS 描述符按实际速率选择，bulk 最大包分别 512 / 64 B。DAP 保留 `CMSIS-DAP` 接口名，WinUSB 的 MS OS 2.0 子集改指接口 6；Windows 免驱需另测。
+端点地址为十六进制。含 EP0 共 8 IN / 5 OUT，低于 [HPM5301 的 16 IN / 16 OUT](https://hpm-sdk.readthedocs.io/zh-cn/latest/api_doc/HPM5300_2HPM5301_2hpm__soc__feature_8h.html)。HS / FS 描述符按实际速率选择，bulk 最大包分别 512 / 64 B。DAP 保留 `CMSIS-DAP` 接口名，MS OS 2.0 子集仅指向接口 6。Windows 11 已实测 `usbser` / `WinUSB` 自动绑定，见[验收记录](bringup.md)。
 
 [App 端点入口](../../applications/usb_app.c)仅在 App 链接时包装 `usbd_initialize`：在描述符注册后、开 USB 中断前挂额外端点，再把总线事件依次交给[控制口](../../common/control.c)、DAP 和串口桥。不让裸机 Boot 依赖应用服务。
 
@@ -85,10 +85,10 @@ M2 已实现下述启动与升级链路。[实板验收](bringup.md)区分了软
 ## 3. 控制、探针与诊断
 
 - **[aicli](../../applications/aicli.c)**：CDC2 独立线程，接受最多 95 个可打印 ASCII 字符，以 CR、LF 或 CRLF 结束，忽略空行。每条只回一行，无提示符、回显或异步日志。`help` 列命令，`info` 返回板型、UID 和构建 ID，`stat` 返回 USB 速率与运行时间，`fw update` 切换到 Boot。成功回 `OK …`，非法行回 `ERR line`，未知命令回 `ERR unknown`。
-- **[GPIO](../../board/user_io.c)**：`gpio get` 返回 OE 方向和 DI 电平位图，G0–G3 对应 PB13–10，G4–G7 对应 PA28–31。`LOOP_BACK` 只强制开启输入路径，不在不同引脚间连线。`gpio out G0 1` 先预置再使能；`gpio in G0` 释放。非法参数不改引脚，关闭终端保留输出，复位和升级释放。
+- **[GPIO](../../board/user_io.c)**：`gpio get` 返回 OE 方向和 DI 电平位图，G0–G3 对应 PB13–10，G4–G7 对应 PA28–31。`LOOP_BACK` 只强制开启输入路径，不在不同引脚间连线。`gpio out G0 1` 先预置再使能；`gpio in G0` 释放。非法参数不改引脚，关闭终端保留输出；USB 总线复位、断连和升级释放。行缓冲、引脚写入及应答绑定同一 USB 会话。
 - **[统计](../../applications/diag/diag.c)**：`stat 0` / `stat 1` 给出线路参数、连接线状态，`out → tx` 和 `rx → in` 字节数，`tx_hwm`（槽）和 `rx_hwm`（字节），槽满、停挂、ZLP、撤回、丢弃及各类错误。计数自启动累计，32 位自然回绕；`nak` 是槽满次数，不是总线握手包计数。
 - **[指示灯](../../board/lights.c)**：每 10 ms 采样收发量，低有效活动灯延展约 40 ms；`led` 低四位为 TX1、RX1、TX2、RX2 的引脚回读。RGB 仅状态改变时由 GPTMR0 节拍驱动 HDMA4 写 GPIO TOGGLE，等待枚举蓝、HS 绿、FS 青。`rgb_frames` / `rgb_err` 反映 DMA 完成及输出末态，不代表目检通过。
-- **[CMSIS-DAP v2](../../applications/dap/probe.c)**：独立线程，HS / FS 分别报告 512 / 64 B，单包应答，满包不补 CDC 式 ZLP。OUT 槽满时 NAK，取走请求后立即重挂以允许 `TransferAbort`。先[检查请求与最大应答长度](../../applications/dap/command.c)，再调用未经修改的 [Arm 参考核心](../../applications/dap/reference/README.md)。仅 SWD，不宣告原子命令队列、JTAG 或 SWO。
+- **[CMSIS-DAP v2](../../applications/dap/probe.c)**：独立线程，HS / FS 分别报告 512 / 64 B，声明 2 个在途包。IN / OUT 各双缓冲，按序应答，上一包 IN 在途时可执行下一个 SWD 请求。满包不补 CDC 式 ZLP，OUT 槽满时 NAK，`TransferAbort` 在 ISR 直接置位。`Connect` 与方向使能的短临界区避免 USB 复位后重新驱动引脚。先[检查请求与最大应答长度](../../applications/dap/command.c)，再调用未经修改的 [Arm 参考核心](../../applications/dap/reference/README.md)。仅 SWD，不宣告原子命令队列、JTAG 或 SWO。
 - **[HPM5301 SWD](../../board/dap/DAP_config.h)**：PA27 / PA26 用 GPIO SET、CLEAR 和 OE 切换，开启 IOC 输入回读供 `SWJ_Pins` 采样；PA10 开漏预置低，仅允许拉低或释放。未连接、DAP 断开、USB 复位和反初始化时释放三脚。用 `mcycle` 计延时，位操作期间允许中断，实际时钟受 GPIO 开销和抢占影响。
 - **诊断**：Boot、App 和异常输出都走 J6 UART0。异常先保存寄存器，再走独立栈和限时轮询发送，不依赖调度器、USB、堆或日志锁。[转储和验收](bringup.md)定义主机如何归档和判定结果。
 

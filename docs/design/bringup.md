@@ -83,7 +83,7 @@ Linux 上 App 识别出 7 个接口，Boot 单 CDC 与 App 同 UID。默认两�
 | 传完 3 KiB 后取消，旧头已擦；隔离 V1 和自供电 H7 信号，真实断电后只接 V2 USB-C | 同 UID 的 Boot CDC 重新枚举，`update` 从头安装，App 三路 CDC 恢复，`info` 匹配、`stat` 为 HS |
 | 合法 App 在试启动确认前关中断卡死 | EWDG0 复位后 `BOOT recovery=trial`，Boot CDC 接受重传，正常 App 恢复 |
 
-**未覆盖**：真实断电发生在取消传输后的等待期，未用治具在 NOR 擦写忙或最终头页提交前后精确切断 VBUS。硬复位不等于断电。强制 FS 不代表已测物理 FS 集线器；Windows 绑定、桥接和 SWD 均不在本轮实测内。
+**未覆盖**：真实断电发生在取消传输后的等待期，未用治具在 NOR 擦写忙或最终头页提交前后精确切断 VBUS。硬复位不等于断电。强制 FS 不代表已测物理 FS 集线器。后续 Windows、桥接和 SWD 验收见下文。
 
 ### M3 实测：`./run.sh test dap [--uid <V2序列号>]`
 
@@ -107,6 +107,39 @@ Linux 上 App 识别出 7 个接口，Boot 单 CDC 与 App 同 UID。默认两�
 - 闭口用例在 115200 下预排 4 KiB，关口后由 UART 继续发出，待传输和撤回窗口结束再重开。外部交叉模式则先关闭接收口再从另一路发。停读用例注入 192 KiB，须看到暂停、超时撤回和丢弃计数增加，排空主机旧缓冲后不重开即可重新校验新数据。10 分钟长测后的单独注入实测：两路闭口各丢弃 4,096 B，重开无回放；停读各丢弃 184,796 / 184,677 B，均恢复。丢弃量随主机缓冲和调度变化，不是通过阈值。
 
 - **回归**：临时强制 FS 内环下两路 115200 / 921600 的短包、整包与 ZLP 均通过，不用 FS 验 10 Mbaud。普通 Debug / Release 均为 `loop=0`，无跳线时两路各发 512 B `0x55`，TX DMA 完成、对应灯脚有效，无自身回显。Debug 的 10 次复位与 5 项故障恢复回归通过。
+
+### H7 实际烧录、GDB 与 DAP 包队列
+
+专用样板 `DBGMCU_IDCODE=0x20036450`，容量寄存器 `0x1ff1e880` 与 OpenOCD 均报告 **128 KiB，单 Bank、单扇区**。仅操作 `[0x08000000,0x08020000)`，不根据系列名猜容量。RDP `0xaa`，无写保护。先用 `dump_image`、`flash read_bank` 分别完整备份并逐字节比对；每轮写入前复核原图，结束无论成败都还原，复位后再独立全读比对。原图和哈希仅留本地 `build/runs/<轮次>/h7/`，不入库。
+
+OpenOCD 0.12.0、USB HS、`cmsis_dap_backend usb_bulk`、接口 6、按 UID 指定 V2、请求 SWD 16 MHz。测试镜像为可执行计数循环加确定性填充，完整覆盖 131,072 B。下表写速仅计 `flash write_bank`，不含擦除、校验、还原；KB 为 1000 B。
+
+| 在途包 | 擦除 | 写入 | 写速 | `flash verify_bank` |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 0.776 s | 1.228 s | 106.7 KB/s | 0.429 s，匹配 |
+| 2 | 0.788 s | 1.238 s | 105.9 KB/s | 0.458 s，匹配 |
+
+- Arm GNU GDB 14.2.90：`monitor reset halt` 用 `SYSRESETREQ`，PC=`0x08000400`，SP=`0x20010000`。硬件断点 `0x08000404` 命中后 `stepi`，R0 从 0 到 1、PC 到 `0x08000406`，再软复位回入口。首次脚本遇到旧 PC 缓存，复位后执行 `maintenance flush register-cache` 再判定。未依赖 nRESET。未安装 pyOCD / probe-rs。
+- HS 连续交替读取 121–127 个 DPIDR 字，三轮各 512 包取中位数、按请求顺序核对每个应答。旧单包 466.1 KiB/s，新固件单包 456.0 KiB/s、双包 491.7 KiB/s，无错包；这是 DP 载荷，不是目标 Flash 写速。双缓冲能重叠 SWD 与 IN，**本次未改善 OpenOCD 烧录速度**。
+
+### 并发交接与离线回归
+
+- 修复总线复位后旧命令仍可操作 GPIO、DAP 方向使能与断连交错、串口切换漏计尾部 RX 及 DMA 拷贝期间套圈的风险。实板保留半行 GPIO 命令和两个未读 DAP 回复后触发 USB 总线复位：旧半行未执行、输出释放，DAP 可重新连接。
+- 双路 10 Mbaud 内环 + 双包 DAP 连读 + `stat` 60 秒：每路各 60,000,000 B 逐字节匹配，无丢弃、溢出或错误；3,986,276 次 DP 读取、245 次 AP2 ID 匹配。在两路 UART 传输、G0–G7 全高、SWD 活跃时发 `fw update`，三轮约 0.52–0.72 s 进入 Boot，原会话断开属预期，USB 重传后均核对新 App ID。
+- 普通引脚模式和内环模式另用临时测量 App 在反初始化前后经 J6 输出寄存器。交接前 HDMA 0–3 全开，交接后通道使能、15 个目标脚的 OE、UART 复用和目标脚上下拉均为 0。此为寄存器证据，不替代高阻漏电或瞬态测量。
+- `./run.sh test offline` 在临时目录编译[本机测试](../../tools/tests/protocol.c)，用 Python 打包的真实格式镜像喂入固件逻辑，覆盖镜像损坏、YMODEM 拒绝/重传/块号回绕/头页最后提交，以及 aicli 和 DAP 长度边界。
+
+### Windows 11 免装第三方驱动
+
+Linux `./run.sh test usb` 实读 BOS 33 B、MS OS 2.0 178 B，与独立构造的结构逐字节一致，含平台 UUID、长度、功能子集 6、`WINUSB` 及双 NUL 结尾的 `DeviceInterfaceGUIDs`。Windows 11 26100.1742（VirtualBox `Win11-Auto`，xHCI，NAT 断开）实测：
+
+| 接口 | 系统绑定及结果 |
+| --- | --- |
+| App `MI_00`、`MI_02`、`MI_04` | `usbser.inf`；本轮分别 COM5、COM3、COM4。数据口在内环 App 以 115200、1 Mbaud 分别校验 1–4096 B 多种包长，每口每档 6791 B；控制口 `info/stat/gpio get` 正常。按父设备 UID 和接口号定位，COM 编号非契约 |
+| App `MI_06` | `winusb.inf`，接口 GUID `{CDB3B5AD-293B-4663-AA36-1AAE46463776}`。实际 `CreateFile`、`WinUsb_Initialize` 并经 EP03/83 读取 DAP 信息及 H7 `0x6ba02477`、`0x20036450`。复合父节点和四个子节点问题码均为 0 |
+| Boot `MI_00` | 控制台收到 `OK reboot=boot` 后，同 UID 不同 PID，单 COM6、`usbser.inf`、无设备问题。Windows 端收到 `C`，实际发 47 个 YMODEM-1K 数据包（47,156 B）及空结束块，重连核对 Release ID、`loop=0` 和 WinUSB 读 H7 |
+
+透传按 UID 对新 PID 重新附加，未安装永久过滤器。首次虚拟机 SATA DISCARD 卡住，恢复快照后只在临时来宾会话禁用 NTFS TRIM 完成复测。最后 PnP 安全移除、释放透传、`poweroff`、恢复 `ready-live`。Linux 重新通过描述符、`aicli` 和 DAP 检查。
 
 ### 现场待验（普通 App，先确认 `stat` 为 `loop=0`）
 

@@ -2,7 +2,7 @@
 
 `ailink v2.0`（HPM5301IEG1）的独立固件工程。延续 [ailink V1](../ailink/README.md) 的双路串口桥、SWD 探针和两级启动；新增第三路虚拟串口 `aicli`，把 GPIO、状态查询和升级入口收进终端。
 
-**已上板：双路 10 Mbaud 串口桥、8 路 GPIO、CMSIS-DAP v2、`aicli` 和单线升级。** Linux 下已测双路 UART 片内环回、GPIO 本脚回读及外接 STM32H7。跨脚接线、物理位宽和灯光仍需现场验收。
+**已上板：双路 10 Mbaud 串口桥、8 路 GPIO、CMSIS-DAP v2、`aicli` 和单线升级。** Linux 已测双路 UART 片内环回、GPIO 本脚回读、H7 Flash 烧录与 GDB；Windows 11 已验证系统自带的三路 COM、WinUSB 探针和 Boot 单 COM 升级。跨脚接线、物理位宽和灯光仍需现场验收。
 
 [系统架构](docs/design/architecture.md) · [开发与验收](docs/design/bringup.md) · [硬件交接表](../ailink-hw-v2/docs/design/hpm5301-pinout.md) · [供电边界](../ailink-hw-v2/product.md)
 
@@ -16,7 +16,7 @@
 | 日常升级 | `fw update` → Boot CDC | 一根 USB 线，自动重连、YMODEM-1K 传包、回读版本；断刷可重传 |
 | 开发、空板、Boot 损坏 | V1 → J6 | UART0 ROM ISP、硬复位、早期日志和可离线解析的崩溃转储，不依赖 V2 USB |
 
-先验收 Linux。PWM、ADC、SPI、I²C、硬件流控后置；不兼容 V1 的 EP0 GPIO/PWM 私有命令，不移植外置 Flash 文件系统。V2 给别人做 SWD 与开发 V2 本身是两条独立链路。
+自动验收工具运行于 Linux。PWM、ADC、SPI、I²C、硬件流控后置；不兼容 V1 的 EP0 GPIO/PWM 私有命令，不移植外置 Flash 文件系统。V2 给别人做 SWD 与开发 V2 本身是两条独立链路。
 
 ## 一根 USB-C 线升级
 
@@ -62,16 +62,18 @@ stat 0            # CDC0 详细计数；另一路用 stat 1
 自供电 STM32H7 接 J2.8 SWCLK、J2.10 SWDIO 和 GND；J2.2 / J2.6 电源脚不接，勿并接另一只探针。Linux 需 `libusb`、V2 串口和原始 USB 节点读写权限，`dialout` 本身不覆盖 DAP。可选 [udev 模板](tools/host/70-ailink-v2.rules)需先替换 `V2_SERIAL`，仅对指定 V2 App 授权 `plugdev`，脚本不安装规则或提权。
 
 ```bash
+./run.sh test usb       # Linux 实读 BOS 与 MS OS 2.0，逐字节核对
 ./run.sh test dap       # 多台 V2 加 --uid <V2序列号>，不需要 V1
 ```
 
-[验收工具](tools/host/dap.py)默认只读 ID；`--seconds N` 叠加高频读取。**仅限专用测试板**：`./run.sh test dap --uid <V2序列号> --halt-test` 会短暂停核并改写 R0 和 DTCM，再回读、恢复和继续运行。不要在此时断电、拔线或让其他调试器接管。未测试 nRESET 和烧录。
+[验收工具](tools/host/dap.py)默认只读 ID；`--seconds N` 叠加高频读取。**仅限专用测试板**：`./run.sh test dap --uid <V2序列号> --halt-test` 会短暂停核并改写 R0 和 DTCM，再回读、恢复和继续运行。不要在此时断电、拔线或让其他调试器接管。该脚本不会擦写 Flash；独立的 OpenOCD 烧录与 GDB 实测见[验收记录](docs/design/bringup.md)。nRESET 仍待接线。
 
 ## 构建
 
 Linux x86-64，需 Python 3.10+（含 venv）、curl、unzip、GNU RV32 交叉工具链和仓外 RT-Thread `v5.2.2`（`ddf52e2c`）。默认 `RTT_ROOT=~/SDK/rt-thread`，`CROSS_COMPILE=riscv64-unknown-elf-`。已验证 GCC `10.2.0` 的 `rv32imafc/ilp32f` multilib、newlib-nano 和 nosys；前缀中的 64 不代表输出为 RV64。
 
 ```bash
+./run.sh test offline   # 主机 cc + Python，协议回归，无需硬件、交叉工具链或 HPM SDK
 ./run.sh build          # 默认 release；首次自动准备 .venv 和校验过的 HPM SDK
 ./run.sh build debug    # -Og，保留帧指针
 ```
