@@ -29,6 +29,12 @@ _Noreturn void __assert_func(const char *file, int line, const char *func, const
     __builtin_trap();
 }
 
+int console_getc(void)
+{
+    uint8_t byte;
+    return uart_try_receive_byte(HPM_UART0, &byte) == status_success ? byte : -1;
+}
+
 void console_hex(uint32_t value)
 {
     char hex[9] = {0};

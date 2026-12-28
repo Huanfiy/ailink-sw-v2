@@ -3,6 +3,7 @@
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import struct
 import zlib
 
@@ -18,11 +19,35 @@ def id_offset(elf):
     return section['sh_offset'] + symbol['st_value'] - section['sh_addr']
 
 
+def verify_elf(path, expected):
+    with path.open('rb') as stream:
+        offset = id_offset(ELFFile(stream))
+        stream.seek(0)
+        data = bytearray(stream.read())
+    ident = data[offset:offset + 16]
+    data[offset:offset + 16] = bytes(16)
+    if ident != expected.encode('ascii') or hashlib.sha256(data).hexdigest()[:16] != expected:
+        raise ValueError(f'{path}: ELF mismatch for {expected}')
+
+
+def archive_symbols(elf, ident):
+    verify_elf(elf, ident)
+    directory = Path('build/symbols') / ident
+    directory.mkdir(parents=True, exist_ok=True)
+    for file in (elf, elf.with_suffix('.map')):
+        if not (directory / file.name).exists():
+            shutil.copyfile(file, directory / file.name)
+
+
 def seal(target, source, env):
     # Hash the unsealed ELF so that a source-line change also selects fresh symbols.
     path = Path(str(target[0]))
     with path.open('r+b') as stream:
-        offset = id_offset(ELFFile(stream))
+        elf = ELFFile(stream)
+        scratch, = elf.get_section_by_name('.symtab').get_symbol_by_name('fault_t0')
+        if scratch['st_value'] >= 2048:
+            raise ValueError('trap scratch outside x0-relative ILM range')
+        offset = id_offset(elf)
         stream.seek(0)
         build_id = hashlib.sha256(stream.read()).hexdigest()[:16]
         stream.seek(offset)
@@ -91,6 +116,7 @@ def emit(target, source, env):
         else:
             data = app_image(data, build_id)
             first = layout.APP_BASE
+        archive_symbols(elf, build_id)
         binary.write_bytes(data)
         manifest[binary.name] = dict(load=hex(first), entry=hex(entry), size=len(data),
                                      build_id=build_id, sha256=hashlib.sha256(data).hexdigest())

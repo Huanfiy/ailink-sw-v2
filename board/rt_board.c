@@ -22,11 +22,32 @@ void mchtmr_isr(void)
     rt_tick_increase();
 }
 
+static void assert_failed(const char *expr, const char *func, rt_size_t line)
+{
+    console_write("ASSERT ");
+    console_write(func);
+    console_write(":");
+    console_hex(line);
+    console_write(" ");
+    console_write(expr);
+    console_write("\r\n");
+    __builtin_trap();
+}
+
+static rt_err_t overflow(struct rt_thread *thread)
+{
+    (void)thread;
+    console_write("STACK OVERFLOW\r\n");
+    __builtin_trap();
+}
+
 void rt_hw_board_init(void)
 {
     if (!console_init()) {
         for (;;) {}
     }
+    rt_assert_set_hook(assert_failed);
+    rt_scheduler_stack_overflow_sethook(overflow);
     clock_add_to_group(clock_mchtmr0, 0);
     tick_cycles = clock_get_frequency(clock_mchtmr0) / RT_TICK_PER_SECOND;
     if (!tick_cycles) {

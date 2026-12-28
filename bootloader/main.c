@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "console.h"
 #include "image.h"
+#include "watchdog.h"
 #include "hpm_soc.h"
 #include "hpm_uart_drv.h"
 #include "hpm_ppor_drv.h"
@@ -22,12 +23,16 @@ int main(void)
     console_write("\r\n");
 
     const app_header_t *app = (const app_header_t *)APP_BASE;
-    const char *error = image_error(app);
+    const char *error = trial_failed(flags) ? "trial" : image_error(app);
     if (error) {
         console_write("BOOT reject=");
         console_write(error);
         console_write("\r\n");
         for (;;) {}  // M2 will serve the recovery CDC here.
+    }
+    if (!trial_start()) {
+        console_write("BOOT reject=watchdog\r\n");
+        for (;;) {}
     }
     console_write("BOOT jump\r\n");
     if (uart_flush(HPM_UART0) != status_success) {

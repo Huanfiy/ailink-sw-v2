@@ -23,11 +23,15 @@ version = subprocess.check_output([cc, '-dumpfullversion'], text=True).strip()
 if version != '10.2.0':
     sys.exit(f'Expected GCC 10.2.0 with rv32imafc/ilp32f multilib, got {version}')
 arch = ['-march=rv32imafc', '-mabi=ilp32f', '-mcmodel=medlow']
-paths = [f'-ffile-prefix-map={Path.cwd()}=.', f'-ffile-prefix-map={rtt}=rt-thread']
-opt = ['-Og', '-fno-omit-frame-pointer'] if mode == 'debug' else ['-Os', '-DNDEBUG']
+maps = [f'{Path.cwd()}=.', f'{rtt}=rt-thread']
+paths = ['-ffile-prefix-map=' + item for item in maps]
+# GCC 10 does not pass -ffile-prefix-map to GAS for preprocessed .S files.
+asm_paths = ['-Wa,--debug-prefix-map,' + item for item in maps]
+opt = (['-Og', '-fno-omit-frame-pointer', '-fno-optimize-sibling-calls', '-DAILINK_DEBUG']
+       if mode == 'debug' else ['-Os', '-DNDEBUG'])
 base = Environment(
     ENV={'PATH': os.environ['PATH'], 'SOURCE_DATE_EPOCH': os.environ.get('SOURCE_DATE_EPOCH', '0')},
-    CC=cc, AS=cc, LINK=cc, ASFLAGS=arch + paths + ['-g'],
+    CC=cc, AS=cc, LINK=cc, ASFLAGS=arch + asm_paths + ['-g'],
     CCFLAGS=arch + paths + opt + ['-g', '-std=gnu11', '-ffunction-sections', '-fdata-sections',
                           '-fno-common', '-Werror=implicit-function-declaration'],
     LINKFLAGS=arch + ['--specs=nano.specs', '--specs=nosys.specs', '-nostartfiles',
@@ -41,7 +45,9 @@ base = Environment(
              str(sdk / 'arch'), str(sdk / 'arch/riscv/l1c'), str(sdk / 'drivers/inc')],
     CCCOMSTR='CC $SOURCE.file', ASPPCOMSTR='AS $SOURCE.file', LINKCOMSTR='LD $TARGET')
 
-common = [Path('common/image.c'), Path('board/console.c'), soc / 'hpm_clock_drv.c', soc / 'hpm_sysctl_drv.c',
+common = [Path('common/image.c'), Path('board/console.c'), Path('board/watchdog.c'),
+          Path('board/fault_entry.S'), Path('board/fault.c'),
+          sdk / 'drivers/src/hpm_ewdg_drv.c', soc / 'hpm_clock_drv.c', soc / 'hpm_sysctl_drv.c',
           sdk / 'drivers/src/hpm_pllctlv2_drv.c', sdk / 'drivers/src/hpm_uart_drv.c',
           sdk / 'arch/riscv/l1c/hpm_l1c_drv.c']
 
@@ -71,6 +77,7 @@ def link(name, env, script, symbols, sources):
 
 
 boot = base.Clone()
+boot.Append(LINKFLAGS=['-Wl,--wrap=irq_handler_trap'])
 option = '{' + ','.join(hex(x) for x in layout.NOR_OPTION) + '}'
 boot.Append(CPPDEFINES=[('NOR_OPTION', option)])
 boot_elf = link('boot', boot, soc / 'toolchains/gcc/flash_xip.ld',
@@ -79,7 +86,8 @@ boot_elf = link('boot', boot, soc / 'toolchains/gcc/flash_xip.ld',
                  soc / 'toolchains/gcc/start.S', soc / 'toolchains/reset.c', soc / 'toolchains/trap.c'])
 
 app = base.Clone()
-app.Append(CPPPATH=[str(rtt / 'include'), str(cpu)], CPPDEFINES=['__RTTHREAD__'])
+app.Append(CPPPATH=[str(rtt / 'include'), str(cpu)], CPPDEFINES=['__RTTHREAD__'],
+           LINKFLAGS=['-Wl,--wrap=SW_handler'])
 kernel = 'clock components cpu_up defunct idle ipc irq kservice object scheduler_comm scheduler_up thread timer'
 klibc = 'kerrno kstdio kstring rt_vsnprintf_tiny'
 app_elf = link('app', app, Path('board/app.ld'),
