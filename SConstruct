@@ -1,0 +1,94 @@
+# SPDX-License-Identifier: Apache-2.0
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+from board import layout
+from tools.build.images import emit
+
+mode = ARGUMENTS.get('mode', 'release')
+out = Path('build') / mode
+rtt = Path(os.environ.get('RTT_ROOT', '~/SDK/rt-thread')).expanduser().resolve()
+startup = rtt / 'bsp/hpmicro/hpm5301evklite/startup/HPM5301'
+cpu = rtt / 'libcpu/risc-v/common'
+sdk = Path('packages/rtt-pkg-hpm-sdk-1.10.0')
+soc = sdk / 'soc/HPM5300/HPM5301'
+if not (startup / 'startup.c').is_file():
+    sys.exit('Set RTT_ROOT to RT-Thread v5.2.2')
+
+prefix = os.environ.get('CROSS_COMPILE', 'riscv64-unknown-elf-')
+cc = prefix + 'gcc'
+version = subprocess.check_output([cc, '-dumpfullversion'], text=True).strip()
+if version != '10.2.0':
+    sys.exit(f'Expected GCC 10.2.0 with rv32imafc/ilp32f multilib, got {version}')
+arch = ['-march=rv32imafc', '-mabi=ilp32f', '-mcmodel=medlow']
+opt = ['-Og', '-fno-omit-frame-pointer'] if mode == 'debug' else ['-Os', '-DNDEBUG']
+base = Environment(
+    ENV={'PATH': os.environ['PATH'], 'SOURCE_DATE_EPOCH': os.environ.get('SOURCE_DATE_EPOCH', '0')},
+    CC=cc, AS=cc, LINK=cc, ASFLAGS=arch + ['-g'],
+    CCFLAGS=arch + opt + ['-g', '-std=gnu11', '-ffunction-sections', '-fdata-sections',
+                          '-fno-common', '-Werror=implicit-function-declaration'],
+    LINKFLAGS=arch + ['--specs=nano.specs', '--specs=nosys.specs', '-nostartfiles',
+                      '-Wl,--gc-sections,--print-memory-usage'],
+    CPPDEFINES=['HPM5301', 'FLASH_XIP=1', 'USE_NONVECTOR_MODE=1',
+                'DISABLE_IRQ_PREEMPTIVE=1', 'HPM_SDK_L1C_NO_REENTRANT=1'],
+    CPPPATH=['board', str(soc), str(soc / 'boot'), str(soc.parent / 'ip'),
+             str(sdk / 'arch'), str(sdk / 'arch/riscv/l1c'), str(sdk / 'drivers/inc')],
+    CCCOMSTR='CC $SOURCE.file', ASPPCOMSTR='AS $SOURCE.file', LINKCOMSTR='LD $TARGET')
+
+common = [Path('board/console.c'), soc / 'hpm_clock_drv.c', soc / 'hpm_sysctl_drv.c',
+          sdk / 'drivers/src/hpm_pllctlv2_drv.c', sdk / 'drivers/src/hpm_uart_drv.c',
+          sdk / 'arch/riscv/l1c/hpm_l1c_drv.c']
+
+
+def link(name, env, script, symbols, sources):
+    # Never let SCons put intermediate objects into the shared RTT checkout.
+    objects = []
+    kernel_env = env.Clone()
+    kernel_env.Append(CPPDEFINES=['__RT_KERNEL_SOURCE__'])
+    project_env = env.Clone()
+    project_env.Append(CCFLAGS=['-Wall', '-Wextra'])
+    for src in common + sources:
+        if src.is_relative_to(rtt):
+            rel = Path('rtt') / src.relative_to(rtt)
+            compiler = kernel_env if src.parent == rtt / 'src' else env
+        else:
+            rel = src
+            compiler = env if src.is_relative_to(sdk) else project_env
+        objects += compiler.Object(str(out / name / rel.with_suffix('.o')), str(src))
+    mapfile = str(out / f'{name}.map')
+    defs = [f'-Wl,--defsym={key}={value}' for key, value in symbols.items()]
+    env.Append(LINKFLAGS=defs + ['-T', str(script), '-Wl,-Map=' + mapfile])
+    linked = env.Command([str(out / f'{name}.elf'), mapfile], objects,
+                         Action('$LINKCOM', '$LINKCOMSTR'))
+    env.Depends(linked, str(script))
+    return linked[0]
+
+
+boot = base.Clone()
+option = '{' + ','.join(hex(x) for x in layout.NOR_OPTION) + '}'
+boot.Append(CPPDEFINES=[('NOR_OPTION', option)])
+boot_elf = link('boot', boot, soc / 'toolchains/gcc/flash_xip.ld',
+                {'_flash_size': layout.BOOT_SIZE, '_stack_size': 8192, '_heap_size': 0},
+                [Path('bootloader/main.c'), soc / 'boot/hpm_bootheader.c', soc / 'system.c',
+                 soc / 'toolchains/gcc/start.S', soc / 'toolchains/reset.c', soc / 'toolchains/trap.c'])
+
+app = base.Clone()
+app.Append(CPPPATH=[str(rtt / 'include'), str(cpu)], CPPDEFINES=['__RTTHREAD__'])
+kernel = 'clock components cpu_up defunct idle ipc irq kservice object scheduler_comm scheduler_up thread timer'
+klibc = 'kerrno kstdio kstring rt_vsnprintf_tiny'
+app_elf = link('app', app, Path('board/app.ld'),
+               {'_app_entry': layout.APP_BASE + layout.PAGE_SIZE,
+                '_app_limit': layout.APP_BASE + layout.APP_SIZE},
+               [Path('applications/main.c'), Path('board/rt_board.c'),
+                startup / 'startup.c', startup / 'trap.c', startup / 'toolchains/gcc/start.S',
+                startup / 'toolchains/gcc/port_gcc.S', cpu / 'context_gcc.S', cpu / 'interrupt_gcc.S',
+                cpu / 'cpuport.c', cpu / 'trap_common.c'] +
+               [rtt / 'src' / (s + '.c') for s in kernel.split()] +
+               [rtt / 'src/klibc' / (s + '.c') for s in klibc.split()])
+
+artifacts = base.Command([str(out / f) for f in ('boot.bin', 'app.payload.bin', 'images.json')],
+                         [boot_elf, app_elf], Action(emit, 'Check XIP images'))
+base.Depends(artifacts, ['board/layout.py', 'tools/build/images.py'])
+Default(artifacts)

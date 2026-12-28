@@ -2,7 +2,7 @@
 
 `ailink v2.0`（HPM5301IEG1）的独立固件工程。延续 [ailink V1](../ailink/README.md) 的双路串口桥、SWD 探针和两级启动；新增第三路虚拟串口 `aicli`，把 GPIO、状态查询和升级入口收进终端。
 
-**当前阶段：设计定稿，尚未实现或上板验证。** [系统架构](docs/design/architecture.md) 定义固件和主机契约；[开发与验收](docs/design/bringup.md) 从已接好的 V1 → V2 → STM32H7 台架开始。引脚以[硬件交接表](../ailink-hw-v2/docs/design/hpm5301-pinout.md)为准，供电以[产品基线](../ailink-hw-v2/product.md)为准。
+**M0：已实现独立链接的裸机 Boot 和 RT-Thread App 骨架，尚未烧写。** [系统架构](docs/design/architecture.md) 定义固件和主机契约；[开发与验收](docs/design/bringup.md) 从已接好的 V1 → V2 → STM32H7 台架开始。引脚以[硬件交接表](../ailink-hw-v2/docs/design/hpm5301-pinout.md)为准，供电以[产品基线](../ailink-hw-v2/product.md)为准。
 
 ## 首版边界
 
@@ -16,7 +16,18 @@
 
 先验收 Linux。PWM、ADC、SPI、I²C、硬件流控后置；不兼容 V1 的 EP0 GPIO/PWM 私有命令，不移植外置 Flash 文件系统。V2 给别人做 SWD 与开发 V2 本身是两条独立链路。
 
-## 工程框架（规划）
+## 构建
+
+Linux x86-64，需 Python 3.10+（含 venv）、curl、unzip、GNU RV32 交叉工具链和仓外 RT-Thread `v5.2.2`（`ddf52e2c`）。默认 `RTT_ROOT=~/SDK/rt-thread`，`CROSS_COMPILE=riscv64-unknown-elf-`。已验证 GCC `10.2.0` 的 `rv32imafc/ilp32f` multilib、newlib-nano 和 nosys；前缀中的 64 不代表输出为 RV64。
+
+```bash
+./run.sh build          # 默认 release；首次自动准备 .venv 和校验过的 HPM SDK
+./run.sh build debug    # -Og，保留帧指针
+```
+
+`build/{debug,release}/` 下分别生成 `boot.elf/.map`、`app.elf/.map`、`boot.bin` 和 `app.payload.bin`。`images.json` 给出实际载入地址、入口、长度和 SHA-256。**M0 只用于检查链接与镜像布局**：Boot 未实现 App 跳转，App 首个 256 B 页留给后续镜像头，`app.payload.bin` 不是升级包。
+
+## 工程框架（含后续模块）
 
 ```text
 run.sh + SConstruct              统一入口，Boot 与 App 分别编译、链接、生成镜像
@@ -34,17 +45,16 @@ tools/host/                      用户升级、开发台架控制、转储解�
 docs/design/                     当前设计与台架验收依据
 ```
 
-- **App**：RT-Thread `v5.2.2` + 内置 CherryUSB + HPM SDK。以 `$RTT_ROOT/bsp/hpmicro/hpm5301evklite` 为起点，新建本板 BSP。优先验证其锁定的 `rtt-pkg-hpm-sdk v1.10.0` 和匹配的 RV32 GCC；工具链、依赖版本与配置在首次可复现构建时锁定。
-- **Boot**：独立裸机目标，复用相同版本的 HPM SDK、CherryUSB 设备栈与最小板级代码，不链接 RT-Thread 或 App。Boot 和 App 共享一份 Flash 布局，生成链接、打包和烧录所需参数。
+- **App**：RT-Thread `v5.2.2` + 内置 CherryUSB + HPM SDK。以 `$RTT_ROOT/bsp/hpmicro/hpm5301evklite` 为起点，新建本板 BSP。固定 [rtt-pkg-hpm-sdk v1.10.0](https://github.com/hpmicro/rtt-pkg-hpm-sdk/tree/v1.10.0)。当前裁剪配置在 `board/rtconfig.h`，静态线程，无堆；沿用参考 BSP 的启动与陷阱入口，不执行其 EVK 板级初始化。
+- **Boot**：独立裸机目标，复用相同版本的 HPM SDK、CherryUSB 设备栈与最小板级代码，不链接 RT-Thread 或 App。`board/layout.py` 定义分区和 NOR 参数，`tools/build/images.py` 用实际 ELF 装载段检查启动头与分区边界。
 - **依赖方向**：业务 → 板级接口 / 协议栈 → SDK。寄存器和 DMA 细节只进 `board/`；内核和第三方只读。沿用 V1 静态资源、短 ISR、错误上报原则；保留 CMSIS-DAP 参考实现及许可，替换平台动作。V1 和硬件仓只作参考，不参与构建。
 
-## 使用入口（规划，尚不可执行）
+## 后续入口（尚不可执行）
 
 主机动作支持唯一前缀，歧义时列候选、不执行。板上命令使用完整名称，保持脚本行为稳定。
 
 | 命令 | 行为 |
 | --- | --- |
-| `./run.sh build [debug\|release]` | 构建 Boot 与 App；输出各自 ELF、MAP、BIN 及含载入地址、长度、构建 ID 的清单 |
 | `./run.sh dev [--boot]` | 构建调试版，经 V1 烧 App、校验、复位、抓日志并解码异常；空板首刷或改 Boot 才显式加 `--boot` 同刷两段 |
 | `./run.sh update <app.bin>` | 日常单线升级；只需发布镜像和主机工具，不需要 V1、编译器或 SDK |
 | `./run.sh test <项目>` | 按台架执行独立验收项；缺接线或目标时明确报告未验证 |

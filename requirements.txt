@@ -1,0 +1,2 @@
+SCons==4.8.1
+pyelftools==0.32
