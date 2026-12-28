@@ -77,7 +77,8 @@ def probe(cli, tty, tmp):
         for cmd in commands:
             args.extend(['-r', cmd])
         env = dict(os.environ, HOME=tmp, TMPDIR=tmp, XDG_CACHE_HOME=tmp)
-        result = subprocess.run(args, cwd=tmp, env=env, timeout=20, text=True,
+        # A full App read or write at 115200 takes over 80 seconds.
+        result = subprocess.run(args, cwd=tmp, env=env, timeout=180, text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if result.returncode or '[Critical]' in result.stdout:
             raise RuntimeError(result.stdout.strip()[-1800:])
@@ -113,13 +114,19 @@ def probe(cli, tty, tmp):
 
 
 @contextmanager
-def board(uid):
+def locked_port(uid):
     dev, tty = fixture(uid)
     print(f'V1 {dev.serial_number} if00 ({tty}) → J6', flush=True)
     with Path(f'/dev/bus/usb/{dev.bus:03d}/{dev.address:03d}').open('rb') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if subprocess.run(['fuser', '-s', tty]).returncode != 1:
             raise RuntimeError(f'{tty} is busy')
+        yield dev, tty
+
+
+@contextmanager
+def board(uid):
+    with locked_port(uid) as (dev, tty):
         check(dev, RESETN, 0)  # Do not take over active GPIO or PWM.
         try:
             yield dev, tty

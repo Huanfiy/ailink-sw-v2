@@ -5,7 +5,6 @@ from contextlib import closing
 import hashlib
 import json
 from pathlib import Path
-import shutil
 import signal
 import subprocess
 import time
@@ -13,8 +12,8 @@ import time
 import serial
 
 from board import layout
-from tools.build.images import app_image
-from tools.host import rom
+from tools.build.images import app_image, archive_symbols
+from tools.host import dump, rom
 
 BUILD = Path('build/debug')
 
@@ -32,10 +31,7 @@ def images():
         ident = meta['build_id']
         if name == 'app' and data != app_image(data[layout.PAGE_SIZE:], ident):
             raise ValueError('invalid App header or CRC')
-        archive = Path('build/symbols') / ident
-        archive.mkdir(parents=True, exist_ok=True)
-        for suffix in ('elf', 'map'):
-            shutil.copyfile(BUILD / f'{name}.{suffix}', archive / f'{name}.{suffix}')
+        archive_symbols(BUILD / f'{name}.elf', ident)
         result[name] = ident, data
     return result
 
@@ -94,14 +90,33 @@ def receive(port, marker, timeout=4):
     return bytes(data)
 
 
-def ready(port, fw):
+def capture(port, fw, path, *, watchdog=False):
     boot = f'BOOT {fw["boot"][0]} reset='.encode()
     app = f'READY {fw["app"][0]}\r\n'.encode()
-    raw = receive(port, app)
-    (BUILD / 'uart0.log').write_bytes(raw)
-    print(raw.decode(errors='replace'), end='')
+    raw = receive(port, app, timeout=5)
+    path.write_bytes(raw)
+    decoded = None
+    if dump.MAGIC in raw:
+        decoded, report = dump.decode(raw)
+        path.with_suffix('.txt').write_text(report)
+        print(report, end='')
+    if not watchdog:
+        if decoded or raw.count(boot) != 1 or b'BOOT jump\r\n' not in raw:
+            raise RuntimeError(f'unexpected startup: {raw[:180]!r}; see {path}')
+    else:
+        flags = raw.partition(boot)[2].split(b'\r\n', 1)[0]
+        if len(flags) != 8 or not int(flags, 16) & (1 << 16):
+            raise RuntimeError(f'no EWDG0 reset; see {path}')
     if boot not in raw or app not in raw or raw.index(boot) > raw.index(app):
-        raise RuntimeError('missing expected Boot/READY identity; see build/debug/uart0.log')
+        raise RuntimeError(f'missing expected Boot/READY identity; see {path}')
+    return raw, decoded
+
+
+def run_dir():
+    path = Path('build/runs') / str(time.time_ns())
+    path.mkdir(parents=True)
+    print(f'UART0: {path}', flush=True)
+    return path
 
 
 def main():
@@ -114,7 +129,8 @@ def main():
         with rom.isp(dev, tty, port) as (run, tmp):
             program(run, tmp, 'boot', fw['boot'][1], write=args.boot)
             program(run, tmp, 'app', fw['app'][1], write=True)
-        ready(port, fw)
+        raw, _ = capture(port, fw, run_dir() / 'boot.uart')
+        print(raw.decode(errors='replace'), end='')
 
 
 if __name__ == '__main__':
