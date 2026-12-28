@@ -1,6 +1,7 @@
 """Exercise the V1 → J6 fixture. No flash programming, erase or OTP access."""
 
 import argparse
+from contextlib import contextmanager
 import fcntl
 import os
 from pathlib import Path
@@ -52,13 +53,18 @@ def drive(dev, pin, level):
     dev.ctrl_transfer(0x40, 0x61, pin | (level << 8), 0, timeout=1000)
 
 
-def reset(dev, isp):
+def reset(dev, isp, monitor=None):
     drive(dev, RESETN, 0)
     # Actively select both boot modes while RESETN is asserted. Do not rely on
     # the pull-down to discharge the fixture before the boot sampling edge.
     strap = BOOT0 if isp else 0
     drive(dev, BOOT0, strap)
     check(dev, strap, PINS)
+    if monitor is not None:
+        if not monitor.is_open:
+            monitor.open()
+            time.sleep(0.05)
+        monitor.reset_input_buffer()
     direction(dev, RESETN, 0)  # Release RESETN; never drive it high.
     check(dev, RESETN | strap, BOOT0)
     time.sleep(0.18)
@@ -74,7 +80,7 @@ def probe(cli, tty, tmp):
         result = subprocess.run(args, cwd=tmp, env=env, timeout=20, text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if result.returncode or '[Critical]' in result.stdout:
-            raise RuntimeError(result.stdout.strip())
+            raise RuntimeError(result.stdout.strip()[-1800:])
         return result.stdout
 
     identity = run('query-rte 0', 'query-rte 4 0', 'query-rte 4 1')
@@ -103,14 +109,12 @@ def probe(cli, tty, tmp):
     if sample.read_bytes() != repeat.read_bytes():
         raise RuntimeError('inconsistent XPI0 NOR reads')
     print('XPI0 NOR: 1 MiB, page 256 B, sector 4 KiB, block 64 KiB; two 16-byte reads match')
+    return run
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--uid', help='V1 USB serial number (required with multiple probes)')
-    args = parser.parse_args()
-    cli = Path(os.environ['HPM_CMD']).resolve(strict=True)
-    dev, tty = fixture(args.uid)
+@contextmanager
+def board(uid):
+    dev, tty = fixture(uid)
     print(f'V1 {dev.serial_number} if00 ({tty}) → J6', flush=True)
     with Path(f'/dev/bus/usb/{dev.bus:03d}/{dev.address:03d}').open('rb') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -118,16 +122,30 @@ def main():
             raise RuntimeError(f'{tty} is busy')
         check(dev, RESETN, 0)  # Do not take over active GPIO or PWM.
         try:
-            reset(dev, isp=True)
-            with tempfile.TemporaryDirectory() as tmp:
-                probe(cli, tty, Path(tmp))
+            yield dev, tty
         finally:
-            try:
-                reset(dev, isp=False)
-            finally:
-                direction(dev, PINS, 0)
-                check(dev, RESETN, 0)
-                print('V1 PB0/PB1 released; BOOT0=0 RESETN=1')
+            direction(dev, PINS, 0)
+            check(dev, RESETN, 0)
+            print('V1 PB0/PB1 released; BOOT0=0 RESETN=1')
+
+
+@contextmanager
+def isp(dev, tty, monitor=None):
+    cli = Path(os.environ['HPM_CMD']).resolve(strict=True)
+    try:
+        reset(dev, isp=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            yield probe(cli, tty, Path(tmp)), Path(tmp)
+    finally:
+        reset(dev, isp=False, monitor=monitor)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--uid', help='V1 USB serial number (required with multiple probes)')
+    args = parser.parse_args()
+    with board(args.uid) as (dev, tty), isp(dev, tty):
+        pass
 
 
 if __name__ == '__main__':

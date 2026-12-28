@@ -5,6 +5,7 @@ export PYTHONDONTWRITEBYTECODE=1
 
 usage() {
     echo 'Usage: ./run.sh build [debug|release]'
+    echo '       ./run.sh dev [--boot] [--uid V1_SERIAL]  # programs App; --boot includes Boot'
     echo '       ./run.sh test rom [--uid V1_SERIAL]  # resets V2, uses ILM, never programs flash'
 }
 
@@ -29,7 +30,7 @@ case ${1:-help} in
     help|-h|--help) usage; exit 0 ;;
 esac
 actions=()
-for name in build test; do
+for name in build dev test; do
     if [[ $name == "$1"* ]]; then actions+=("$name"); fi
 done
 if (( ${#actions[@]} != 1 )); then usage >&2; exit 2; fi
@@ -49,13 +50,19 @@ case ${actions[0]} in
             7552d7b7354c804468e7597c5e2796371bbbd1e692933f85afa8fef183e1fed6
         exec .venv/bin/scons -Q -j"$(nproc)" mode="${1:-release}"
         ;;
-    test)
-        if [[ ${1:-} != rom ]]; then usage >&2; exit 2; fi
-        shift
+    test|dev)
+        module=tools.host.dev
+        if [[ ${actions[0]} == test ]]; then
+            if [[ ${1:-} != rom ]]; then usage >&2; exit 2; fi
+            module=tools.host.rom
+            shift
+        else
+            ./run.sh build debug
+        fi
         name=HPMicro_Manufacturing_Tool_v0.7.0
         fetch "$name" "https://github.com/hpmicro/hpm_manufacturing_tool/releases/download/v0.7.0/$name.tar.gz" \
             6d87224d594336537a1dc4265b97e112de0078bef7a9157a0f1d368bd98846da
         export HPM_CMD="$PWD/packages/$name/hpm_manufacturing_cmd"
-        exec .venv/bin/python -m tools.host.rom "$@"
+        exec .venv/bin/python -m "$module" "$@"
         ;;
 esac
