@@ -14,6 +14,7 @@ startup = rtt / 'bsp/hpmicro/hpm5301evklite/startup/HPM5301'
 cpu = rtt / 'libcpu/risc-v/common'
 sdk = Path('packages/rtt-pkg-hpm-sdk-1.10.0')
 soc = sdk / 'soc/HPM5300/HPM5301'
+usb = rtt / 'components/drivers/usb/cherryusb'
 if not (startup / 'startup.c').is_file():
     sys.exit('Set RTT_ROOT to RT-Thread v5.2.2')
 
@@ -42,11 +43,17 @@ base = Environment(
                 ('APP_HEADER_SIZE', layout.PAGE_SIZE), ('APP_BASE', layout.APP_BASE),
                 ('APP_SIZE', layout.APP_SIZE)],
     CPPPATH=['board', 'common', str(soc), str(soc / 'boot'), str(soc.parent / 'ip'),
+             str(sdk / 'components/usb/device'), str(usb / 'core'), str(usb / 'common'),
+             str(usb / 'class/cdc'), str(usb / 'port/hpmicro'),
              str(sdk / 'arch'), str(sdk / 'arch/riscv/l1c'), str(sdk / 'drivers/inc')],
     CCCOMSTR='CC $SOURCE.file', ASPPCOMSTR='AS $SOURCE.file', LINKCOMSTR='LD $TARGET')
 
 common = [Path('common/image.c'), Path('board/console.c'), Path('board/watchdog.c'),
-          Path('board/fault_entry.S'), Path('board/fault.c'),
+          Path('board/fault_entry.S'), Path('board/fault.c'), Path('board/usb.c'),
+          Path('common/control.c'), Path('common/descriptors.c'),
+          usb / 'core/usbd_core.c', usb / 'class/cdc/usbd_cdc_acm.c',
+          usb / 'port/hpmicro/usb_dc_hpm.c', usb / 'port/hpmicro/usb_glue_hpm.c',
+          sdk / 'components/usb/device/hpm_usb_device.c', sdk / 'drivers/src/hpm_usb_drv.c',
           sdk / 'drivers/src/hpm_ewdg_drv.c', soc / 'hpm_clock_drv.c', soc / 'hpm_sysctl_drv.c',
           sdk / 'drivers/src/hpm_pllctlv2_drv.c', sdk / 'drivers/src/hpm_uart_drv.c',
           sdk / 'arch/riscv/l1c/hpm_l1c_drv.c']
@@ -79,10 +86,12 @@ def link(name, env, script, symbols, sources):
 boot = base.Clone()
 boot.Append(LINKFLAGS=['-Wl,--wrap=irq_handler_trap'])
 option = '{' + ','.join(hex(x) for x in layout.NOR_OPTION) + '}'
-boot.Append(CPPDEFINES=[('NOR_OPTION', option)])
+boot.Append(CPPDEFINES=[('NOR_OPTION', option), ('BOOT_SIZE', layout.BOOT_SIZE),
+                        ('SECTOR_SIZE', layout.SECTOR_SIZE), ('FLASH_BASE', layout.FLASH_BASE)])
 boot_elf = link('boot', boot, soc / 'toolchains/gcc/flash_xip.ld',
                 {'_flash_size': layout.BOOT_SIZE, '_stack_size': 8192, '_heap_size': 0},
-                [Path('bootloader/main.c'), soc / 'boot/hpm_bootheader.c', soc / 'system.c',
+                [Path('bootloader/main.c'), Path('bootloader/ymodem.c'), Path('board/flash.c'),
+                 soc / 'boot/hpm_bootheader.c', soc / 'system.c',
                  soc / 'toolchains/gcc/start.S', soc / 'toolchains/reset.c', soc / 'toolchains/trap.c'])
 
 app = base.Clone()
@@ -93,7 +102,7 @@ klibc = 'kerrno kstdio kstring rt_vsnprintf_tiny'
 app_elf = link('app', app, Path('board/app.ld'),
                {'_app_entry': layout.APP_BASE + layout.PAGE_SIZE,
                 '_app_limit': layout.APP_BASE + layout.APP_SIZE},
-               [Path('applications/main.c'), Path('board/rt_board.c'),
+               [Path('applications/main.c'), Path('applications/aicli.c'), Path('board/rt_board.c'),
                 startup / 'startup.c', startup / 'trap.c', startup / 'toolchains/gcc/start.S',
                 startup / 'toolchains/gcc/port_gcc.S', cpu / 'context_gcc.S', cpu / 'interrupt_gcc.S',
                 cpu / 'cpuport.c', cpu / 'trap_common.c'] +

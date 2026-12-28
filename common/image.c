@@ -18,7 +18,7 @@ uint32_t image_crc32(const void *data, uint32_t length)
     return ~crc;
 }
 
-const char *image_error(const app_header_t *h)
+const char *header_error(const app_header_t *h)
 {
     if (h->magic != APP_MAGIC || h->board != BOARD_ID || h->version != 1 ||
         h->header_size != sizeof(*h)) {
@@ -30,6 +30,15 @@ const char *image_error(const app_header_t *h)
     }
     if (image_crc32(h, offsetof(app_header_t, header_crc)) != h->header_crc) {
         return "header_crc";
+    }
+    return NULL;
+}
+
+const char *image_error(const app_header_t *h)
+{
+    const char *error = header_error(h);
+    if (error) {
+        return error;
     }
     if (image_crc32(h + 1, h->payload_size) != h->payload_crc) {
         return "payload_crc";

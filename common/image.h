@@ -20,4 +20,5 @@ typedef struct {
 _Static_assert(sizeof(app_header_t) == APP_HEADER_SIZE, "App header ABI");
 extern const char build_id[17];
 uint32_t image_crc32(const void *data, uint32_t length);
+const char *header_error(const app_header_t *header);
 const char *image_error(const app_header_t *header);

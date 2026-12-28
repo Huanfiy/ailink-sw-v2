@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include <rtthread.h>
 #include <rthw.h>
+#include "aicli.h"
 #include "console.h"
 #include "image.h"
 #include "watchdog.h"
@@ -45,7 +46,11 @@ __attribute__((noinline)) static void fault_poll(void)
 
 int main(void)
 {
-    // Confirm that the scheduler and timer work, not just that main was reached.
+    if (!aicli_start()) {
+        console_write("App USB init failed\r\n");
+        for (;;) {}
+    }
+    // Do not depend on the host opening a tty to confirm a valid trial.
     rt_thread_mdelay(10);
     trial_confirm();
     rt_kprintf("READY %s\r\n", build_id);

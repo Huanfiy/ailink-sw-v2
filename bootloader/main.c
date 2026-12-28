@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "console.h"
+#include "control.h"
+#include "ymodem.h"
+#include "usb.h"
 #include "image.h"
 #include "watchdog.h"
 #include "hpm_soc.h"
@@ -23,12 +26,17 @@ int main(void)
     console_write("\r\n");
 
     const app_header_t *app = (const app_header_t *)APP_BASE;
-    const char *error = trial_failed(flags) ? "trial" : image_error(app);
+    const char *error = take_update_request() ? "update" :
+                        trial_failed(flags) ? "trial" : image_error(app);
     if (error) {
-        console_write("BOOT reject=");
+        console_write("BOOT recovery=");
         console_write(error);
         console_write("\r\n");
-        for (;;) {}  // M2 will serve the recovery CDC here.
+        if (control_start()) {
+            console_write("BOOT CDC ready\r\n");
+            ymodem_receive();
+        }
+        for (;;) {}
     }
     if (!trial_start()) {
         console_write("BOOT reject=watchdog\r\n");
