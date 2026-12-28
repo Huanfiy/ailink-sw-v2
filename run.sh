@@ -13,6 +13,7 @@ usage() {
     echo '       ./run.sh test m2 <app.bin> [--uid V2_SERIAL]  # interrupts and rewrites App over USB'
     echo '       ./run.sh test dap [--uid V2_SERIAL] [--seconds N] [--halt-test]  # read-only unless --halt-test'
     echo '       ./run.sh test gpio [--uid V2_SERIAL] [--paired]  # drives G0-G7; disconnect loads first'
+    echo '       ./run.sh test uart [--uid V2_SERIAL] [--cross] [--seconds N] [--dap]'
 }
 
 # Extract verified upstream packages locally, never into the system SDK.
@@ -67,6 +68,7 @@ case ${actions[0]} in
                 m2) shift; exec .venv/bin/python -m tools.host.m2 "$@" ;;
                 dap) shift; exec .venv/bin/python -m tools.host.dap "$@" ;;
                 gpio) shift; exec .venv/bin/python -m tools.host.gpio "$@" ;;
+                uart) shift; exec .venv/bin/python -m tools.host.m4 "$@" ;;
                 *) usage >&2; exit 2 ;;
             esac
         else

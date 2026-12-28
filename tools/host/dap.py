@@ -79,7 +79,7 @@ class Probe:
             finally:
                 self.configure(CTRL_STAT, previous)
 
-    def check(self, uid, seconds=0, halt_test=False):
+    def check(self, uid, seconds=0, halt_test=False, stop=None):
         if (self.info(3) != uid.encode() + b'\0' or self.info(0xff) != struct.pack('<H', self.mps)
                 or not int.from_bytes(self.info(0xf0), 'little') & 1):
             raise RuntimeError('DAP_Info identity, packet size or SWD capability mismatch')
@@ -112,7 +112,7 @@ class Probe:
                 self.command(0x11, struct.pack('<I', 8000000), b'\0')
                 start = time.monotonic()
                 blocks = checks = 0
-                while time.monotonic() - start < seconds:
+                while time.monotonic() - start < seconds and not (stop and stop.is_set()):
                     self.command(6, block, expect)
                     blocks += 1
                     if blocks % 128 == 0:
@@ -125,7 +125,7 @@ class Probe:
             self.command(3, expected=b'\0')  # Disconnect, release all three pins
 
 
-def check(uid, seconds=0, halt_test=False):
+def check(uid, seconds=0, halt_test=False, stop=None):
     port = update.select(uid, update.APP)
     parent = (Path('/sys/class/tty') / Path(port.device).name / 'device').resolve().parent
     bus, address = (int((parent / key).read_text()) for key in ('busnum', 'devnum'))
@@ -138,7 +138,7 @@ def check(uid, seconds=0, halt_test=False):
     try:
         if dev.serial_number != port.serial_number:
             raise RuntimeError('V2 serial number mismatch')
-        Probe(dev).check(port.serial_number, seconds, halt_test)
+        Probe(dev).check(port.serial_number, seconds, halt_test, stop)
     finally:
         usb.util.dispose_resources(dev)
 
