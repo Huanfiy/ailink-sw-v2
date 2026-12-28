@@ -1,14 +1,44 @@
-"""Validate actual XIP load addresses before producing M0 binaries."""
+"""Seal ELF identities, check XIP layout and package the two images."""
 
 import hashlib
 import json
 from pathlib import Path
 import struct
+import zlib
 
 from elftools.elf.constants import SH_FLAGS
 from elftools.elf.elffile import ELFFile
 
 from board import layout
+
+
+def id_offset(elf):
+    symbol, = elf.get_section_by_name('.symtab').get_symbol_by_name('build_id')
+    section = elf.get_section(symbol['st_shndx'])
+    return section['sh_offset'] + symbol['st_value'] - section['sh_addr']
+
+
+def seal(target, source, env):
+    # Hash the unsealed ELF so that a source-line change also selects fresh symbols.
+    path = Path(str(target[0]))
+    with path.open('r+b') as stream:
+        offset = id_offset(ELFFile(stream))
+        stream.seek(0)
+        build_id = hashlib.sha256(stream.read()).hexdigest()[:16]
+        stream.seek(offset)
+        if stream.read(17) != bytes(17):
+            raise ValueError(f'{path}: missing build ID placeholder')
+        stream.seek(offset)
+        stream.write(build_id.encode('ascii'))
+
+
+def app_image(payload, build_id):
+    page = bytearray(b'\xff' * layout.PAGE_SIZE)
+    struct.pack_into('<IIHHII16sI', page, 0, layout.APP_MAGIC, layout.BOARD_ID, 1,
+                     len(page), len(payload), layout.APP_BASE + len(page),
+                     build_id.encode('ascii'), zlib.crc32(payload))
+    struct.pack_into('<I', page, len(page) - 4, zlib.crc32(page[:-4]))
+    return page + payload
 
 
 def load_image(path, first, limit, entry):
@@ -38,7 +68,8 @@ def load_image(path, first, limit, entry):
                 raise ValueError(f'{path}: overlapping or out-of-range load at {address:#x}')
             image.extend(b'\xff' * gap)
             image.extend(data)
-        return image
+        stream.seek(id_offset(elf))
+        return image, stream.read(16).decode('ascii')
 
 
 def emit(target, source, env):
@@ -49,17 +80,19 @@ def emit(target, source, env):
     manifest = {}
     for src, dest, (first, limit, entry) in zip(source, target, regions):
         elf, binary = Path(str(src)), Path(str(dest))
-        data = load_image(elf, first, limit, entry)
-        size = len(data)
+        data, build_id = load_image(elf, first, limit, entry)
         if first == layout.NOR_OPTION_ADDR:
             header = layout.FLASH_BASE + 0x1000 - first
             if struct.unpack_from('<4I', data) != layout.NOR_OPTION or data[header] != 0xBF:
                 raise ValueError('bad XPI configuration or HPM boot header')
             offset, length, load, start = struct.unpack_from('<II8xI4xI', data, header + 16)
-            if (offset, length, load, start) != (0x2000, first + size - entry, entry, entry):
+            if (offset, length, load, start) != (0x2000, first + len(data) - entry, entry, entry):
                 raise ValueError('HPM firmware descriptor does not match ELF')
+        else:
+            data = app_image(data, build_id)
+            first = layout.APP_BASE
         binary.write_bytes(data)
-        manifest[binary.name] = dict(load=hex(first), entry=hex(entry), size=size,
-                                     sha256=hashlib.sha256(data).hexdigest())
-        print(f'{binary}: {size} B, load {first:#010x}, entry {entry:#010x}')
+        manifest[binary.name] = dict(load=hex(first), entry=hex(entry), size=len(data),
+                                     build_id=build_id, sha256=hashlib.sha256(data).hexdigest())
+        print(f'{binary}: {len(data)} B, load {first:#010x}, entry {entry:#010x}, ID {build_id}')
     Path(str(target[-1])).write_text(json.dumps(manifest, indent=2) + '\n')

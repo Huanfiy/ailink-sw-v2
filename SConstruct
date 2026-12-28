@@ -5,7 +5,7 @@ import subprocess
 import sys
 
 from board import layout
-from tools.build.images import emit
+from tools.build.images import emit, seal
 
 mode = ARGUMENTS.get('mode', 'release')
 out = Path('build') / mode
@@ -23,21 +23,25 @@ version = subprocess.check_output([cc, '-dumpfullversion'], text=True).strip()
 if version != '10.2.0':
     sys.exit(f'Expected GCC 10.2.0 with rv32imafc/ilp32f multilib, got {version}')
 arch = ['-march=rv32imafc', '-mabi=ilp32f', '-mcmodel=medlow']
+paths = [f'-ffile-prefix-map={Path.cwd()}=.', f'-ffile-prefix-map={rtt}=rt-thread']
 opt = ['-Og', '-fno-omit-frame-pointer'] if mode == 'debug' else ['-Os', '-DNDEBUG']
 base = Environment(
     ENV={'PATH': os.environ['PATH'], 'SOURCE_DATE_EPOCH': os.environ.get('SOURCE_DATE_EPOCH', '0')},
-    CC=cc, AS=cc, LINK=cc, ASFLAGS=arch + ['-g'],
-    CCFLAGS=arch + opt + ['-g', '-std=gnu11', '-ffunction-sections', '-fdata-sections',
+    CC=cc, AS=cc, LINK=cc, ASFLAGS=arch + paths + ['-g'],
+    CCFLAGS=arch + paths + opt + ['-g', '-std=gnu11', '-ffunction-sections', '-fdata-sections',
                           '-fno-common', '-Werror=implicit-function-declaration'],
     LINKFLAGS=arch + ['--specs=nano.specs', '--specs=nosys.specs', '-nostartfiles',
                       '-Wl,--gc-sections,--print-memory-usage'],
     CPPDEFINES=['HPM5301', 'FLASH_XIP=1', 'USE_NONVECTOR_MODE=1',
-                'DISABLE_IRQ_PREEMPTIVE=1', 'HPM_SDK_L1C_NO_REENTRANT=1'],
-    CPPPATH=['board', str(soc), str(soc / 'boot'), str(soc.parent / 'ip'),
+                'DISABLE_IRQ_PREEMPTIVE=1', 'HPM_SDK_L1C_NO_REENTRANT=1',
+                ('BOARD_ID', layout.BOARD_ID), ('APP_MAGIC', layout.APP_MAGIC),
+                ('APP_HEADER_SIZE', layout.PAGE_SIZE), ('APP_BASE', layout.APP_BASE),
+                ('APP_SIZE', layout.APP_SIZE)],
+    CPPPATH=['board', 'common', str(soc), str(soc / 'boot'), str(soc.parent / 'ip'),
              str(sdk / 'arch'), str(sdk / 'arch/riscv/l1c'), str(sdk / 'drivers/inc')],
     CCCOMSTR='CC $SOURCE.file', ASPPCOMSTR='AS $SOURCE.file', LINKCOMSTR='LD $TARGET')
 
-common = [Path('board/console.c'), soc / 'hpm_clock_drv.c', soc / 'hpm_sysctl_drv.c',
+common = [Path('common/image.c'), Path('board/console.c'), soc / 'hpm_clock_drv.c', soc / 'hpm_sysctl_drv.c',
           sdk / 'drivers/src/hpm_pllctlv2_drv.c', sdk / 'drivers/src/hpm_uart_drv.c',
           sdk / 'arch/riscv/l1c/hpm_l1c_drv.c']
 
@@ -61,8 +65,8 @@ def link(name, env, script, symbols, sources):
     defs = [f'-Wl,--defsym={key}={value}' for key, value in symbols.items()]
     env.Append(LINKFLAGS=defs + ['-T', str(script), '-Wl,-Map=' + mapfile])
     linked = env.Command([str(out / f'{name}.elf'), mapfile], objects,
-                         Action('$LINKCOM', '$LINKCOMSTR'))
-    env.Depends(linked, str(script))
+                         [Action('$LINKCOM', '$LINKCOMSTR'), Action(seal, 'Seal $TARGET')])
+    env.Depends(linked, [str(script), 'tools/build/images.py'])
     return linked[0]
 
 
@@ -88,7 +92,7 @@ app_elf = link('app', app, Path('board/app.ld'),
                [rtt / 'src' / (s + '.c') for s in kernel.split()] +
                [rtt / 'src/klibc' / (s + '.c') for s in klibc.split()])
 
-artifacts = base.Command([str(out / f) for f in ('boot.bin', 'app.payload.bin', 'images.json')],
+artifacts = base.Command([str(out / f) for f in ('boot.bin', 'app.bin', 'images.json')],
                          [boot_elf, app_elf], Action(emit, 'Check XIP images'))
 base.Depends(artifacts, ['board/layout.py', 'tools/build/images.py'])
 Default(artifacts)

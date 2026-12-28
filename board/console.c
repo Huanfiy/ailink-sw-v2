@@ -29,6 +29,15 @@ _Noreturn void __assert_func(const char *file, int line, const char *func, const
     __builtin_trap();
 }
 
+void console_hex(uint32_t value)
+{
+    char hex[9] = {0};
+    for (unsigned i = 0; i < 8; ++i) {
+        hex[7 - i] = "0123456789abcdef"[(value >> (4 * i)) & 15];
+    }
+    console_write(hex);
+}
+
 void console_write(const char *text)
 {
     while (*text) {
