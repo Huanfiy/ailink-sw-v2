@@ -100,7 +100,7 @@ app = base.Clone()
 if mode == 'loop':
     app.Append(CPPDEFINES=['AILINK_UART_LOOP'])
 app.Append(CPPPATH=[str(rtt / 'include'), str(cpu), str(dap), str(arm_dap), 'board/dap',
-                    'applications/usb_bridge'],
+                    'applications/usb_bridge', 'applications/diag'],
            CPPDEFINES=['__RTTHREAD__'],
            LINKFLAGS=['-Wl,--wrap=SW_handler', '-Wl,--wrap=usbd_initialize'])
 kernel = 'clock components cpu_up defunct idle ipc irq kservice object scheduler_comm scheduler_up thread timer'
@@ -111,8 +111,8 @@ app_elf = link('app', app, Path('board/app.ld'),
                [Path('applications/main.c'), Path('applications/aicli.c'), Path('board/rt_board.c'),
                 Path('board/user_io.c'), Path('applications/usb_app.c'), dap / 'probe.c', dap / 'command.c',
                 arm_dap / 'DAP.c', arm_dap / 'SW_DP.c', Path('board/bridge_uart.c'),
-                Path('applications/usb_bridge/bridge.c'),
-                sdk / 'drivers/src/hpm_dmav2_drv.c',
+                Path('applications/usb_bridge/bridge.c'), Path('applications/diag/diag.c'),
+                Path('board/lights.c'), sdk / 'drivers/src/hpm_gptmr_drv.c', sdk / 'drivers/src/hpm_dmav2_drv.c',
                 startup / 'startup.c', startup / 'trap.c', startup / 'toolchains/gcc/start.S',
                 startup / 'toolchains/gcc/port_gcc.S', cpu / 'context_gcc.S', cpu / 'interrupt_gcc.S',
                 cpu / 'cpuport.c', cpu / 'trap_common.c'] +

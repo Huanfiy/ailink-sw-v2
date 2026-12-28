@@ -5,6 +5,8 @@
 #include "console.h"
 #include "image.h"
 #include "watchdog.h"
+#include "diag.h"
+#include "lights.h"
 
 #ifdef AILINK_DEBUG
 // Test-only input on J6, never on the target UARTs or aicli.
@@ -50,6 +52,7 @@ int main(void)
         console_write("App USB init failed\r\n");
         for (;;) {}
     }
+    lights_init();
     // Do not depend on the host opening a tty to confirm a valid trial.
     rt_thread_mdelay(10);
     trial_confirm();
@@ -59,6 +62,9 @@ int main(void)
 #ifdef AILINK_DEBUG
         fault_poll();
 #endif
-        rt_thread_mdelay(100);
+        for (unsigned i = 0; i < 10; ++i) {
+            diag_tick();
+            rt_thread_mdelay(10);
+        }
     }
 }

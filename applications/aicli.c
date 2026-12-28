@@ -5,6 +5,7 @@
 #include "control.h"
 #include "image.h"
 #include "user_io.h"
+#include "diag.h"
 
 static void gpio_command(const char *args, char *reply, size_t size)
 {
@@ -28,7 +29,7 @@ static void gpio_command(const char *args, char *reply, size_t size)
 
 static void respond(const char *line, bool invalid, uint32_t session)
 {
-    char reply[160];
+    char reply[CONTROL_PACKET];
     bool update = false;
     if (invalid) {
         strcpy(reply, "ERR line\r\n");
@@ -39,8 +40,9 @@ static void respond(const char *line, bool invalid, uint32_t session)
     } else if (!strcmp(line, "info")) {
         rt_snprintf(reply, sizeof(reply), "OK board=ailink-v2 uid=%s build=%s\r\n", control_uid(), build_id);
     } else if (!strcmp(line, "stat")) {
-        rt_snprintf(reply, sizeof(reply), "OK usb=%s uptime_ms=%u\r\n",
-                    control_mps() == 512 ? "HS" : "FS", (unsigned)rt_tick_get_millisecond());
+        diag_stat(reply, sizeof(reply), -1);
+    } else if (!strcmp(line, "stat 0") || !strcmp(line, "stat 1")) {
+        diag_stat(reply, sizeof(reply), line[5] - '0');
     } else if (!strcmp(line, "fw update")) {
         strcpy(reply, "OK reboot=boot\r\n");
         update = true;
@@ -103,7 +105,7 @@ static void worker(void *arg)
 bool aicli_start(void)
 {
     static struct rt_thread thread;
-    static rt_align(16) uint8_t stack[3072];
+    static rt_align(16) uint8_t stack[4096];
     user_io_init();
     return control_start() &&
            rt_thread_init(&thread, "aicli", worker, RT_NULL, stack, sizeof(stack), 12, 5) == RT_EOK &&
