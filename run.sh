@@ -11,6 +11,7 @@ usage() {
     echo '       ./run.sh test rom [--uid V1_SERIAL]  # resets V2; ROM probe only'
     echo '       ./run.sh test m1 [--uid V1_SERIAL]   # resets and faults installed Debug App'
     echo '       ./run.sh test m2 <app.bin> [--uid V2_SERIAL]  # interrupts and rewrites App over USB'
+    echo '       ./run.sh test dap [--uid V2_SERIAL]  # read STM32H7 IDs only; no halt or reset'
 }
 
 # Extract verified upstream packages locally, never into the system SDK.
@@ -63,6 +64,7 @@ case ${actions[0]} in
                 rom) module=tools.host.rom; shift ;;
                 m1) shift; ./run.sh build debug; exec .venv/bin/python -m tools.host.m1 "$@" ;;
                 m2) shift; exec .venv/bin/python -m tools.host.m2 "$@" ;;
+                dap) shift; exec .venv/bin/python -m tools.host.dap "$@" ;;
                 *) usage >&2; exit 2 ;;
             esac
         else
