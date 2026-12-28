@@ -6,24 +6,24 @@
 #include "image.h"
 #include "user_io.h"
 #include "diag.h"
+#include "cli_line.h"
+#include "usb.h"
 
-static void gpio_command(const char *args, char *reply, size_t size)
+static void gpio_command(const char *args, char *reply, size_t size, uint32_t session)
 {
     if (!strcmp(args, "get")) {
         rt_snprintf(reply, size, "OK dir=0x%02x level=0x%02x\r\n", user_io_dirs(), user_io_levels());
         return;
     }
-    bool output = !strncmp(args, "out G", 5);
-    if (!output && strncmp(args, "in G", 4)) {
+    unsigned index;
+    bool output, high;
+    if (!gpio_parse(args, &index, &output, &high)) {
         strcpy(reply, "ERR args\r\n");
         return;
     }
-    const char *pin = args + (output ? 5 : 4);
-    if (*pin < '0' || *pin > '7' || (output ? (strcmp(pin + 1, " 0") && strcmp(pin + 1, " 1")) : pin[1])) {
-        strcpy(reply, "ERR args\r\n");
-        return;
-    }
-    user_io_set(*pin - '0', output, output && pin[2] == '1');
+    uint32_t irq = board_usb_lock();
+    if (session == control_session()) user_io_set(index, output, high);
+    board_usb_unlock(irq);
     strcpy(reply, "OK\r\n");
 }
 
@@ -31,12 +31,16 @@ static void respond(const char *line, bool invalid, uint32_t session)
 {
     char reply[CONTROL_PACKET];
     bool update = false;
+    while (session == control_session() && !control_idle()) {
+        rt_thread_mdelay(1);
+    }
+    if (session != control_session()) return;
     if (invalid) {
         strcpy(reply, "ERR line\r\n");
     } else if (!strcmp(line, "help")) {
         strcpy(reply, "OK commands=help,info,stat,gpio get/in/out,fw update\r\n");
     } else if (!strncmp(line, "gpio ", 5)) {
-        gpio_command(line + 5, reply, sizeof(reply));
+        gpio_command(line + 5, reply, sizeof(reply), session);
     } else if (!strcmp(line, "info")) {
         rt_snprintf(reply, sizeof(reply), "OK board=ailink-v2 uid=%s build=%s\r\n", control_uid(), build_id);
     } else if (!strcmp(line, "stat")) {
@@ -49,10 +53,10 @@ static void respond(const char *line, bool invalid, uint32_t session)
     } else {
         strcpy(reply, "ERR unknown\r\n");
     }
-    while (session == control_session() && !control_idle()) {
-        rt_thread_mdelay(1);
-    }
-    if (session != control_session() || !control_write(reply, strlen(reply)) || !update) {
+    uint32_t irq = board_usb_lock();
+    bool queued = session == control_session() && control_write(reply, strlen(reply));
+    board_usb_unlock(irq);
+    if (!queued || !update) {
         return;
     }
     for (int i = 0; i < 500 && !control_idle(); ++i) {
@@ -60,7 +64,9 @@ static void respond(const char *line, bool invalid, uint32_t session)
     }
     if (session == control_session() && control_idle()) {
         rt_thread_mdelay(40);
-        user_io_release();
+        // The ACK committed this reboot. No USB/DMA completion may re-arm a
+        // queue between the deinit callbacks and controller shutdown.
+        board_usb_lock();
         control_restart(true);
     }
 }
@@ -69,35 +75,24 @@ static void worker(void *arg)
 {
     (void)arg;
     uint8_t packet[CONTROL_PACKET];
-    char line[96];
-    unsigned used = 0;
-    bool invalid = false;
-    uint32_t session = control_session();
+    cli_line_t line = {0};
+    uint32_t session = 0;
     for (;;) {
-        if (session != control_session()) {
-            used = 0;
-            invalid = false;
-            session = control_session();
-        }
+        uint32_t irq = board_usb_lock();
+        uint32_t current = control_session();
         unsigned n = control_read(packet);
+        board_usb_unlock(irq);
+        if (session != current) {
+            line = (cli_line_t){0};
+            session = current;
+        }
         if (!n) {
             rt_thread_mdelay(1);
             continue;
         }
-        for (unsigned i = 0; i < n; ++i) {
-            uint8_t ch = packet[i];
-            if (ch == '\n' || ch == '\r') {
-                if (used || invalid) {
-                    line[used] = 0;
-                    respond(line, invalid, session);
-                }
-                used = 0;
-                invalid = false;
-            } else if (ch < 32 || ch > 126 || used == sizeof(line) - 1) {
-                invalid = true;
-            } else {
-                line[used++] = ch;
-            }
+        for (unsigned i = 0; i < n && session == control_session(); ++i) {
+            enum line_result result = cli_feed(&line, packet[i]);
+            if (result != LINE_MORE) respond(line.text, result == LINE_INVALID, session);
         }
     }
 }

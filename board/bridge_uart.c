@@ -73,6 +73,8 @@ bool bridge_hw_init(uart_notify_t notify)
 
 void bridge_hw_stop(unsigned p)
 {
+    // Release the GPIO drivers before switching the pins out of UART mode.
+    HPM_GPIO0->OE[GPIO_OE_GPIOB].CLEAR = (1U << (hw[p].tx % 32)) | (1U << (hw[p].rx % 32));
     HPM_IOC->PAD[hw[p].tx].FUNC_CTL = 0;
     HPM_IOC->PAD[hw[p].rx].FUNC_CTL = 0;
     HPM_IOC->PAD[hw[p].rx].PAD_CTL = 0;

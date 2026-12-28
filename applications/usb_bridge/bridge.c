@@ -41,7 +41,7 @@ static USB_NOCACHE_RAM_SECTION USB_MEM_ALIGNX uint8_t in_buf[BRIDGE_PORTS][IN_BY
 static void notify(unsigned port, unsigned flags)
 {
     port_t *p = &ports[port];
-    if (flags & UART_SENT) p->sent = true;
+    if ((flags & UART_SENT) && p->tx_slots) p->sent = true;
     if (flags & UART_QUIET) p->quiet = true;
     if (flags & UART_DMA_FAULT) p->fault = true;
     rt_event_send(&p->wake, UART_WAKE);
@@ -172,7 +172,7 @@ void bridge_event(uint8_t event)
         p->stats.request = p->stats.line = initial;
         p->paused = p->quiet = p->configuring = false;
         p->mps = event == USBD_EVENT_CONFIGURED ? usbd_get_ep_mps(0, p->ep) : 0;
-        notify(i, UART_WAKE);
+        if (p->mps) notify(i, UART_WAKE);
     }
 }
 
@@ -187,6 +187,11 @@ static void pump_tx(port_t *p, bool idle)
     if (p->tx_slots) return;
     if (!p->running || (p->configuring && p->change_at == p->tail)) {
         if (p->running && !idle) return; // TEMT, not just DMA complete
+        if (p->running) {
+            uint32_t head = bridge_hw_head(p->index);
+            p->stats.rx += head - p->seen;
+            p->seen = head;
+        }
         p->stats.drop += p->seen - p->consumed;
         p->seen = p->consumed = 0;
         bridge_line_t next = p->configuring ? p->next : p->stats.line;
@@ -307,7 +312,10 @@ static void pump(port_t *p)
     board_usb_unlock(irq);
     bridge_hw_copy(p->index, offset, in_buf[p->index], count);
     irq = board_usb_lock();
-    if (session == p->session && submit(p, DATA, count)) p->consumed += count;
+    // DMA was still producing during memcpy. If it lapped us, the next pump
+    // counts the overflow; never publish a mixture of two ring generations.
+    if (session == p->session && bridge_hw_head(p->index) - offset <= UART_RING &&
+        submit(p, DATA, count)) p->consumed += count;
     board_usb_unlock(irq);
 }
 
