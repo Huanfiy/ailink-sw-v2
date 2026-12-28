@@ -1,4 +1,4 @@
-"""Check a V2 probe and read STM32H7 IDs via SWD without halting or resetting the CPU."""
+"""Read STM32H7 IDs through V2 SWD. Only --halt-test pauses and modifies a target."""
 
 import argparse
 import os
@@ -79,7 +79,7 @@ class Probe:
             finally:
                 self.configure(CTRL_STAT, previous)
 
-    def check(self, uid):
+    def check(self, uid, seconds=0, halt_test=False):
         if (self.info(3) != uid.encode() + b'\0' or self.info(0xff) != struct.pack('<H', self.mps)
                 or not int.from_bytes(self.info(0xf0), 'little') & 1):
             raise RuntimeError('DAP_Info identity, packet size or SWD capability mismatch')
@@ -97,18 +97,35 @@ class Probe:
                 raise RuntimeError(f'unexpected SWD DPIDR {identity:#010x}; not accessing AP2')
             # Fill one IN packet exactly, then issue another request to catch a stray ZLP.
             count = (self.mps - 4) // 4
-            self.command(6, struct.pack('<BHB', 0, count, 2),
-                         struct.pack('<HB', count, 1) + struct.pack('<I', identity) * count)
+            block = struct.pack('<BHB', 0, count, 2)
+            expect = struct.pack('<HB', count, 1) + struct.pack('<I', identity) * count
+            self.command(6, block, expect)
             chip = self.chip_id()
             print(f'DPIDR={identity:#010x} × {count + 1}, DBGMCU_IDCODE={chip:#010x} '
                   f'(DEV_ID={chip & 0xfff:#05x}, REV_ID={chip >> 16:#06x})')
             if chip & 0xfff not in (0x450, 0x480, 0x483):
                 raise RuntimeError('unrecognized STM32H7 device ID')
+            if halt_test:
+                from tools.host.h7 import exercise
+                exercise(self, chip)
+            if seconds:
+                self.command(0x11, struct.pack('<I', 8000000), b'\0')
+                start = time.monotonic()
+                blocks = checks = 0
+                while time.monotonic() - start < seconds:
+                    self.command(6, block, expect)
+                    blocks += 1
+                    if blocks % 128 == 0:
+                        if self.chip_id() != chip:
+                            raise RuntimeError('H7 chip ID changed')
+                        checks += 1
+                print(f'{time.monotonic()-start:.2f}s, requested 8 MHz: '
+                      f'{blocks * count} DP reads, {checks} AP2 IDs verified')
         finally:
             self.command(3, expected=b'\0')  # Disconnect, release all three pins
 
 
-def check(uid):
+def check(uid, seconds=0, halt_test=False):
     port = update.select(uid, update.APP)
     parent = (Path('/sys/class/tty') / Path(port.device).name / 'device').resolve().parent
     bus, address = (int((parent / key).read_text()) for key in ('busnum', 'devnum'))
@@ -121,7 +138,7 @@ def check(uid):
     try:
         if dev.serial_number != port.serial_number:
             raise RuntimeError('V2 serial number mismatch')
-        Probe(dev).check(port.serial_number)
+        Probe(dev).check(port.serial_number, seconds, halt_test)
     finally:
         usb.util.dispose_resources(dev)
 
@@ -129,7 +146,12 @@ def check(uid):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--uid', help='V2 USB serial number')
+    parser.add_argument('--seconds', type=int, default=0, help='stress ID reads with 8 MHz SWCLK requested')
+    parser.add_argument('--halt-test', action='store_true', help='dedicated H7 ONLY: halt, change R0 and DTCM, restore and resume')
+    args = parser.parse_args()
+    if args.halt_test and not args.uid:
+        parser.error('--halt-test requires explicit --uid')
     try:
-        check(parser.parse_args().uid)
+        check(args.uid, args.seconds, args.halt_test)
     except (OSError, RuntimeError, ValueError) as exc:
         raise SystemExit(str(exc)) from exc
