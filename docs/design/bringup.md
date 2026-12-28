@@ -1,6 +1,6 @@
 # 开发台架与自动化验收
 
-M0–M2 已上板，M3 / M4 为待执行计划。主机入口见 [README](../../README.md)，镜像和 USB 契约见[系统架构](architecture.md)。
+M0–M2 和 M3 的 SWD 探针已上板；GPIO、双路串口桥待做。主机入口见 [README](../../README.md)，镜像和 USB 契约见[系统架构](architecture.md)。
 
 ## 1. 一次接线，三条独立路径
 
@@ -65,7 +65,7 @@ V1 的 `if02` 留作可选低速对端。开发阶段从 J6 反复更新；**用
 | M0 · 已通过 | Debug / Release 均能从干净目录复建 Boot/App ELF 与 MAP，BIN 与清单逐字节一致；第 2 节台架预检已通过。首次烧写属于 M1 |
 | M1 · 已通过 | 最小可诊断系统、异常与卡死恢复、J6 救砖，见第 2、3 节。M2 固件回归 10/10 次复位和 5 类 Debug 故障通过 |
 | M2 · 已上板 | Linux HS / FS、三 CDC + DAP 描述符、aicli、自动和手动 YMODEM、断刷后单线恢复通过。断电覆盖范围见下表 |
-| M3 · GPIO 与探针 | `gpio get/in/out` 验 8 位方向、电平和复位高阻。V2 以 CMSIS-DAP v2 连接自供电 H7，按 V2 UID 选探针，先 `DAP_Info`、SWD DP IDCODE，再读可访问的芯片 ID；不默认 halt、复位、解锁或改写 H7 |
+| M3 · 探针已通过，GPIO 待做 | 通过 V2 CMSIS-DAP v2 只读验证自供电 H7，见下文。后续用 `gpio get/in/out` 验 8 位方向、电平和复位高阻 |
 | M4 · 双路高速桥 | 先单路短包、整包和变波特率，再双路并发、闭口重开、主机停读恢复。验证时同时轮询 aicli 及 H7 只读探测，确认四灯活动、无串线、丢包或永久停摆 |
 
 ### M2 实测：USB 升级与断刷恢复
@@ -84,6 +84,13 @@ Linux 上 App 识别出 7 个接口，Boot 单 CDC 与 App 同 UID。默认两�
 | 合法 App 在试启动确认前关中断卡死 | EWDG0 复位后 `BOOT recovery=trial`，Boot CDC 接受重传，正常 App 恢复 |
 
 **未覆盖**：真实断电发生在取消传输后的等待期，未用治具在 NOR 擦写忙或最终头页提交前后精确切断 VBUS。硬复位不等于断电。强制 FS 不代表已测物理 FS 集线器；Windows 绑定、桥接和 SWD 均不在本轮实测内。
+
+### M3 实测：`./run.sh test dap [--uid <V2序列号>]`
+
+- [验收工具](../../tools/host/dap.py)按 App 控制口的 USB 父设备和 UID 锁定同一块 V2，认领接口 6，不改复合设备配置。`DAP_Info` 验身份和包长；SWJ 线路复位不拉目标 nRESET。先读 `DPIDR`，再用 `TransferBlock` 读满一个 IN 包，最后通过调试 AP2 的 `0xe00e1000` 读芯片 ID。只配置 DP 电源请求、SELECT 与 AP TAR，不写 DRW；结束恢复原电源请求并断开 DAP。
+- Debug、Release、临时强制 FS 均通过。实板 `DPIDR=0x6ba02477`、`DBGMCU_IDCODE=0x20036450`（`DEV_ID=0x450`、`REV_ID=0x2003`，不足以唯一确定料号）。OpenOCD 0.12 的 `usb_bulk` 后端指定 V2 序列号和接口 6，仅建 `mem_ap` 访问 AP2，读数相同。**不加载 `target/stm32h7x.cfg` 做只读验收**：其 `examine-end` 会写调试及看门狗冻结寄存器。
+- HS 下请求 100、500 kHz 和 1、2、4、8 MHz，每档 1,016 次 DP ID 读取及一次芯片 ID 读取均匹配，同轮 240 次 `aicli` 查询通过。另测满包 OUT、截断和越界命令拒绝、`TransferAbort` 后重读、USB 总线复位后重连。Debug 和 Release 的 Boot ELF 均与 M2 对应归档逐字节一致，J6 回读匹配并跳过 Boot。
+- **未验证**：实际 SWCLK 波形及最高稳定频率、nRESET 脉冲、目标 halt / resume、内存写入与烧录。此处只验证读链路，未驱动 G0–G7。
 
 ### M3 / M4：需要临时加的跳线
 

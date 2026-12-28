@@ -2,7 +2,7 @@
 
 `ailink v2.0`（HPM5301IEG1）的独立固件工程。延续 [ailink V1](../ailink/README.md) 的双路串口桥、SWD 探针和两级启动；新增第三路虚拟串口 `aicli`，把 GPIO、状态查询和升级入口收进终端。
 
-**M2 已上板：Linux 下 USB HS / FS、`aicli`、单线升级和断刷后断电重传已实测。** CDC0、CDC1 和 DAP 目前只枚举，不驱动外部引脚。GPIO / SWD 在 M3，双路高速串口桥在 M4。
+**M3 探针已上板：CMSIS-DAP v2 经 SWD 读通 STM32H7，OpenOCD 交叉验证通过。** Linux 下 USB HS / FS、`aicli`、单线升级和断刷恢复可用。8 路 GPIO 待做；CDC0、CDC1 仍只枚举，双路高速串口桥在 M4。
 
 [系统架构](docs/design/architecture.md) · [开发与验收](docs/design/bringup.md) · [硬件交接表](../ailink-hw-v2/docs/design/hpm5301-pinout.md) · [供电边界](../ailink-hw-v2/product.md)
 
@@ -29,6 +29,16 @@
 多台板加 `--uid <V2序列号>`。工具先校验镜像，再从 `aicli` 切换到 Boot 单 CDC，经 YMODEM-1K 发送，重连同一 UID 并核对 `info` 的构建 ID。看到 `verified App` 才算成功。**断刷后重跑同一条命令**，已在 Boot 则直接重传。单槽不保留旧版，不会改写 Boot 或自动转用 J6。
 
 手动操作：按 `/dev/serial/by-id/` 选 V2 的 `if04`，发送 `help`、`info`、`stat` 或 `fw update`（LF / CRLF）。收到 `OK reboot=boot` 后切到同 UID 的 **Boot `if00`**，用终端的二进制 YMODEM 发送单个 `app.bin`，完成后回到 App `if04` 查 `info`。不要把 App 的 `if00` 当成升级口。
+
+## SWD 只读验收
+
+自供电 STM32H7 接 J2.8 SWCLK、J2.10 SWDIO 和 GND；J2.2 / J2.6 电源脚不接，勿并接另一只探针。Linux 需 `libusb`、V2 串口和原始 USB 节点读写权限，`dialout` 权限本身不覆盖 DAP。
+
+```bash
+./run.sh test dap       # 多台 V2 加 --uid <V2序列号>，不需要 V1
+```
+
+[验收工具](tools/host/dap.py)只用 V2 的 `if06` 交换 DAP 命令，验证 UID、包长和 SWD 后读取 `DPIDR` 与 H7 `DBGMCU_IDCODE`，不暂停、复位、解锁或写入目标内存。**只读是验收工具的行为，不是探针的硬件限制**；通用调试器的目标初始化脚本可能写寄存器，见[实测边界](docs/design/bringup.md)。
 
 ## 构建
 
@@ -64,7 +74,8 @@ bootloader/                      裸机启动裁决、单 CDC、YMODEM 接收、
 applications/                    RT-Thread App
   aicli.c                        CDC2 行协议、状态查询与升级入口
   usb_bridge/                    CDC 线路控制、两路数据泵（规划）
-  dap/                           DAP 传输与命令执行（规划）
+  usb_app.c                      App 专用端点注册与 USB 事件分发
+  dap/                           DAP 传输、命令校验和 Arm 参考实现
   diag/                          运行计数与状态查询（规划）
 common/                          镜像校验、USB 描述符与控制口；不依赖 RTOS
 board/                           本板引脚、时钟、启动/陷阱入口、链接布局、HPM 外设适配

@@ -68,7 +68,9 @@ M2 已实现下述启动与升级链路。[实板验收](bringup.md)区分了软
 
 端点地址为十六进制。含 EP0 共 8 IN / 5 OUT，低于 [HPM5301 的 16 IN / 16 OUT](https://hpm-sdk.readthedocs.io/zh-cn/latest/api_doc/HPM5300_2HPM5301_2hpm__soc__feature_8h.html)。HS / FS 描述符按实际速率选择，bulk 最大包分别 512 / 64 B。DAP 保留 `CMSIS-DAP` 接口名，WinUSB 的 MS OS 2.0 子集改指接口 6；Windows 免驱需另测。
 
-M2 仅启用[控制口](../../common/control.c)收发，另外两路 CDC 和 DAP 只枚举。**M4 两路桥共用一份泵实现，每路独立状态、缓冲和工作线程。** UART2/3 由板级高速驱动独占，不再挂通用串口驱动抢中断或 DMA；UART0 留给诊断。ISR 只交接缓冲、记事件、唤醒线程，不解析命令、不打印。
+[App 端点入口](../../applications/usb_app.c)仅在 App 链接时包装 `usbd_initialize`：在描述符注册后、开 USB 中断前挂额外端点，再把总线事件依次交给[控制口](../../common/control.c)和 DAP。不让裸机 Boot 依赖应用服务。当前 CDC0 / CDC1 只枚举。
+
+**M4 两路桥共用一份泵实现，每路独立状态、缓冲和工作线程。** UART2/3 由板级高速驱动独占，不再挂通用串口驱动抢中断或 DMA；UART0 留给诊断。ISR 只交接缓冲、记事件、唤醒线程，不解析命令、不打印。
 
 | 方向 | 传输与拥塞处理 |
 | --- | --- |
@@ -82,8 +84,9 @@ M2 仅启用[控制口](../../common/control.c)收发，另外两路 CDC 和 DAP
 ## 3. 控制、探针与诊断
 
 - **[aicli](../../applications/aicli.c)**：CDC2 独立线程，接受最多 95 个可打印 ASCII 字符，以 CR、LF 或 CRLF 结束，忽略空行。每条只回一行，无提示符、回显或异步日志。`help` 列命令，`info` 返回板型、UID 和构建 ID，`stat` 返回 USB 速率与运行时间，`fw update` 切换到 Boot。成功回 `OK …`，非法行回 `ERR line`，未知命令回 `ERR unknown`。
-- **GPIO（M3）**：`gpio get` 返回方向和电平位图，bit 0–7 对应 G0–G7。`gpio in G0` 释放引脚，`gpio out G0 1` 先预置电平再使能，非法参数不改变引脚。关闭终端不清输出，复位和升级回高阻。
-- **DAP（M3）**：独立命令线程，复用 V1 的 CMSIS-DAP 命令核心，板级重写 RISC-V 位操作、方向切换和时序。连接前和断开后释放信号，nRESET 只拉低或释放。不得长时间屏蔽 USB / UART 中断。
+- **GPIO（M3 待做）**：`gpio get` 返回方向和电平位图，bit 0–7 对应 G0–G7。`gpio in G0` 释放引脚，`gpio out G0 1` 先预置电平再使能，非法参数不改变引脚。关闭终端不清输出，复位和升级回高阻。
+- **[CMSIS-DAP v2](../../applications/dap/probe.c)**：独立线程，HS / FS 分别报告 512 / 64 B，单包应答，满包不补 CDC 式 ZLP。OUT 槽满时 NAK，取走请求后立即重挂以允许 `TransferAbort`。先[检查请求与最大应答长度](../../applications/dap/command.c)，再调用未经修改的 [Arm 参考核心](../../applications/dap/reference/README.md)。仅 SWD，不宣告原子命令队列、JTAG 或 SWO。
+- **[HPM5301 SWD](../../board/dap/DAP_config.h)**：PA27 / PA26 用 GPIO SET、CLEAR 和 OE 切换，开启 IOC 输入回读供 `SWJ_Pins` 采样；PA10 开漏预置低，仅允许拉低或释放。未连接、DAP 断开、USB 复位和反初始化时释放三脚。用 `mcycle` 计延时，位操作期间允许中断，实际时钟受 GPIO 开销和抢占影响。
 - **诊断**：Boot、App 和异常输出都走 J6 UART0。异常先保存寄存器，再走独立栈和限时轮询发送，不依赖调度器、USB、堆或日志锁。[转储和验收](bringup.md)定义主机如何归档和判定结果。
 
 ## 4. 从 EVK 适配本板时必须改的地方
