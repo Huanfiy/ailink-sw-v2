@@ -2,7 +2,7 @@
 
 `ailink v2.0`（HPM5301IEG1）的独立固件工程。延续 [ailink V1](../ailink/README.md) 的双路串口桥、SWD 探针和两级启动；新增第三路虚拟串口 `aicli`，把 GPIO、状态查询和升级入口收进终端。
 
-**M3 探针已上板：CMSIS-DAP v2 经 SWD 读通 STM32H7，OpenOCD 交叉验证通过。** Linux 下 USB HS / FS、`aicli`、单线升级和断刷恢复可用。8 路 GPIO 待做；CDC0、CDC1 仍只枚举，双路高速串口桥在 M4。
+**已上板：双路 10 Mbaud 串口桥、8 路 GPIO、CMSIS-DAP v2、`aicli` 和单线升级。** Linux 下已测双路 UART 片内环回、GPIO 本脚回读及外接 STM32H7。跨脚接线、物理位宽和灯光仍需现场验收。
 
 [系统架构](docs/design/architecture.md) · [开发与验收](docs/design/bringup.md) · [硬件交接表](../ailink-hw-v2/docs/design/hpm5301-pinout.md) · [供电边界](../ailink-hw-v2/product.md)
 
@@ -30,15 +30,42 @@
 
 手动操作：按 `/dev/serial/by-id/` 选 V2 的 `if04`，发送 `help`、`info`、`stat` 或 `fw update`（LF / CRLF）。收到 `OK reboot=boot` 后切到同 UID 的 **Boot `if00`**，用终端的二进制 YMODEM 发送单个 `app.bin`，完成后回到 App `if04` 查 `info`。不要把 App 的 `if00` 当成升级口。
 
-## SWD 只读验收
+## 端口与自测
 
-自供电 STM32H7 接 J2.8 SWCLK、J2.10 SWDIO 和 GND；J2.2 / J2.6 电源脚不接，勿并接另一只探针。Linux 需 `libusb`、V2 串口和原始 USB 节点读写权限，`dialout` 权限本身不覆盖 DAP。
+按 V2 的 USB 序列号和接口选择，不依赖 tty 编号。`if00` → TX1/RX1，`if02` → TX2/RX2，`if04` → `aicli`。控制台命令：
+
+```text
+gpio get          # dir=0x.. level=0x..，bit 0–7 对应 G0–G7；dir=1 是输出
+gpio out G0 1     # 确定未接其他输出后才驱动
+gpio in G0        # 释放，关闭终端不会自动释放
+stat              # USB、运行时间、环回位图、灯及两路摘要
+stat 0            # CDC0 详细计数；另一路用 stat 1
+```
+
+```bash
+./run.sh test gpio            # 逐脚驱动，须先断开负载；四对跳线接好后加 --paired
+./run.sh test uart --cross    # 普通固件 + TX1→RX2、TX2→RX1；默认 60 秒
+```
+
+无跳线时可单独构建、刷入 `loop` 测试镜像，完成后必须刷回普通 App：
+
+```bash
+./run.sh build loop && ./run.sh update build/loop/app.bin
+./run.sh test uart --seconds 600 --dap    # --dap 仅在另接自供电 H7 时使用
+./run.sh build && ./run.sh update build/release/app.bin
+```
+
+`loop` 使用两路 UART 的 `MCR.LOOP`，不复用外部 TX/RX。`stat` 中 `loop=3` 为双路内环，`loop=0` 为普通固件。脚本在发送前校验 HS 和模式，**不会自动刷写或切换模式**。接线、判据和实测见[开发与验收](docs/design/bringup.md)。
+
+## SWD 验收
+
+自供电 STM32H7 接 J2.8 SWCLK、J2.10 SWDIO 和 GND；J2.2 / J2.6 电源脚不接，勿并接另一只探针。Linux 需 `libusb`、V2 串口和原始 USB 节点读写权限，`dialout` 本身不覆盖 DAP。可选 [udev 模板](tools/host/70-ailink-v2.rules)需先替换 `V2_SERIAL`，仅对指定 V2 App 授权 `plugdev`，脚本不安装规则或提权。
 
 ```bash
 ./run.sh test dap       # 多台 V2 加 --uid <V2序列号>，不需要 V1
 ```
 
-[验收工具](tools/host/dap.py)只用 V2 的 `if06` 交换 DAP 命令，验证 UID、包长和 SWD 后读取 `DPIDR` 与 H7 `DBGMCU_IDCODE`，不暂停、复位、解锁或写入目标内存。**只读是验收工具的行为，不是探针的硬件限制**；通用调试器的目标初始化脚本可能写寄存器，见[实测边界](docs/design/bringup.md)。
+[验收工具](tools/host/dap.py)默认只读 ID；`--seconds N` 叠加高频读取。**仅限专用测试板**：`./run.sh test dap --uid <V2序列号> --halt-test` 会短暂停核并改写 R0 和 DTCM，再回读、恢复和继续运行。不要在此时断电、拔线或让其他调试器接管。未测试 nRESET 和烧录。
 
 ## 构建
 
@@ -66,17 +93,17 @@ Linux x86-64，需 Python 3.10+（含 venv）、curl、unzip、GNU RV32 交叉�
 
 多台 V1 加 `--uid <V1序列号>`。`dev` 和台架测试会复位 V2，互斥使用串口，退出释放 PB0/PB1；先结束 `log` 再运行。`dev` 不允许默默重刷 Boot。故障转储不写 Flash，需主机在故障发生时监听，原始记录保存在 `build/runs/`。
 
-## 工程框架（含后续模块）
+## 工程框架
 
 ```text
 run.sh + SConstruct              统一入口，Boot 与 App 分别编译、链接、生成镜像
 bootloader/                      裸机启动裁决、单 CDC、YMODEM 接收、Flash 安装
 applications/                    RT-Thread App
   aicli.c                        CDC2 行协议、状态查询与升级入口
-  usb_bridge/                    CDC 线路控制、两路数据泵（规划）
+  usb_bridge/                    CDC 线路控制、双路 DMA 数据泵与主机读门控
   usb_app.c                      App 专用端点注册与 USB 事件分发
   dap/                           DAP 传输、命令校验和 Arm 参考实现
-  diag/                          运行计数与状态查询（规划）
+  diag/                          分路运行计数、状态查询与活动灯采样
 common/                          镜像校验、USB 描述符与控制口；不依赖 RTOS
 board/                           本板引脚、时钟、启动/陷阱入口、链接布局、HPM 外设适配
 packages/                        按版本获取的只读依赖

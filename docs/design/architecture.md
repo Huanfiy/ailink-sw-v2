@@ -68,28 +68,31 @@ M2 已实现下述启动与升级链路。[实板验收](bringup.md)区分了软
 
 端点地址为十六进制。含 EP0 共 8 IN / 5 OUT，低于 [HPM5301 的 16 IN / 16 OUT](https://hpm-sdk.readthedocs.io/zh-cn/latest/api_doc/HPM5300_2HPM5301_2hpm__soc__feature_8h.html)。HS / FS 描述符按实际速率选择，bulk 最大包分别 512 / 64 B。DAP 保留 `CMSIS-DAP` 接口名，WinUSB 的 MS OS 2.0 子集改指接口 6；Windows 免驱需另测。
 
-[App 端点入口](../../applications/usb_app.c)仅在 App 链接时包装 `usbd_initialize`：在描述符注册后、开 USB 中断前挂额外端点，再把总线事件依次交给[控制口](../../common/control.c)和 DAP。不让裸机 Boot 依赖应用服务。当前 CDC0 / CDC1 只枚举。
+[App 端点入口](../../applications/usb_app.c)仅在 App 链接时包装 `usbd_initialize`：在描述符注册后、开 USB 中断前挂额外端点，再把总线事件依次交给[控制口](../../common/control.c)、DAP 和串口桥。不让裸机 Boot 依赖应用服务。
 
-**M4 两路桥共用一份泵实现，每路独立状态、缓冲和工作线程。** UART2/3 由板级高速驱动独占，不再挂通用串口驱动抢中断或 DMA；UART0 留给诊断。ISR 只交接缓冲、记事件、唤醒线程，不解析命令、不打印。
+**两路桥共用[数据泵](../../applications/usb_bridge/bridge.c)，每路独立状态、缓冲和工作线程。** UART2/3 由板级高速驱动独占，不再挂通用串口驱动抢中断或 DMA；UART0 留给诊断。ISR 只交接缓冲、记事件、唤醒线程，不解析命令、不打印。
 
 | 方向 | 传输与拥塞处理 |
 | --- | --- |
-| PC → UART | 预挂 USB OUT 静态槽，成批提交 TX DMA，完成后归还。槽满暂停挂 OUT，让 USB NAK 反压；不覆盖在途数据 |
-| UART → PC | RX 循环 DMA，按进度和短包超时取数，转入独立 USB IN 槽。未被主机取走的槽不可复用；无流控时环溢出可计数、可恢复，不阻塞另一通道 |
+| PC → UART | 每路 16 个 OUT 槽，连续整包合并提交 TX DMA，完成才归还。槽满暂停挂 OUT，让 USB NAK 反压 |
+| UART → PC | 16 KiB RX 循环 DMA（10 Mbaud 8N1 约 16.4 ms），按圈数和剩余量取进度。UART 空闲中断送短包，另有 2 tick 上限；独立 IN 缓冲，整包后补 ZLP |
 
-- 保留 [V1 未打开不回放的语义](../../../ailink/docs/design/cdc-port-gating.md)，不把 DTR 当唯一开关。用 IN 完成观察主机读取，验证 HPM 端点撤回、整包 ZLP、复位清队列后再定超时，不照搬 DWC2 寄存器操作。
-- CDC 线路参数分路更新，在线程中等 TX 真正发完再切换。`stat` 报请求值、实配值、收发量、丢弃、溢出与错误。验收按 [UART 采样和分频](https://raw.githubusercontent.com/hpmicro/hpm_sdk/master/drivers/src/hpm_uart_drv.c)及实测位宽，不以主机设置成功代替。
-- 10 Mbaud、8N1 每路每向 1 MB/s，8 KiB RX 环只覆盖约 8.2 ms。以此为初始预算，按最坏服务间隔和高水位调整。DMA 描述符与缓冲分区、对齐、总线可达性和缓存属性用链接图及实测确认，不把 288 KiB 当连续通用 RAM。[参考收发路径](https://hpm-sdk.readthedocs.io/zh-cn/latest/samples/cherryusb/device/cdc_acm/cdc_acm_uart_com/README_zh.html)。
+- [板级驱动](../../board/bridge_uart.c)：HDMA 0/1 对应 UART3 RX/TX，2/3 对应 UART2 RX/TX，DLM 缓冲转换到系统地址。按线路变更时的 OUT 序号分批，等 TX DMA 结束且 `TEMT` 置位再切换。比较 120 / 80 MHz 参考源与偶数过采样分频；10 Mbaud 为 120 MHz / 12。`actual` 由寄存器反算，不是示波器测量值。
+- 保留 [V1 未打开不回放语义](../../../ailink/docs/design/cdc-port-gating.md)：主机取走 IN 探测 ZLP 后才送数据，DTR 下降只提示重新探测。空闲 20 ms 后再次探测。IN 超过 100 ms 无完成按关闭处理，刷新该 IN 端点并保留数据翻转位，清积压、等新探测；很快重开仍可能处于同一判断窗口。
+- IN 受阻且 RX 积压达 4 KiB 时暂停本路 OUT，降到 2 KiB 以下恢复。**这不能让外部 UART 停发**：无 RTS/CTS 时长时间停读仍会丢数据。溢出、撤回和关闭期丢弃均有计数，不挤占另一通道。
+- 仅 `build loop` 为 App 定义 `AILINK_UART_LOOP`，置 `MCR.LOOP` 并不接管外部 UART 引脚。正常 Debug / Release 无运行时环回开关。
 
 ## 3. 控制、探针与诊断
 
 - **[aicli](../../applications/aicli.c)**：CDC2 独立线程，接受最多 95 个可打印 ASCII 字符，以 CR、LF 或 CRLF 结束，忽略空行。每条只回一行，无提示符、回显或异步日志。`help` 列命令，`info` 返回板型、UID 和构建 ID，`stat` 返回 USB 速率与运行时间，`fw update` 切换到 Boot。成功回 `OK …`，非法行回 `ERR line`，未知命令回 `ERR unknown`。
-- **GPIO（M3 待做）**：`gpio get` 返回方向和电平位图，bit 0–7 对应 G0–G7。`gpio in G0` 释放引脚，`gpio out G0 1` 先预置电平再使能，非法参数不改变引脚。关闭终端不清输出，复位和升级回高阻。
+- **[GPIO](../../board/user_io.c)**：`gpio get` 返回 OE 方向和 DI 电平位图，G0–G3 对应 PB13–10，G4–G7 对应 PA28–31。`LOOP_BACK` 只强制开启输入路径，不在不同引脚间连线。`gpio out G0 1` 先预置再使能；`gpio in G0` 释放。非法参数不改引脚，关闭终端保留输出，复位和升级释放。
+- **[统计](../../applications/diag/diag.c)**：`stat 0` / `stat 1` 给出线路参数、连接线状态，`out → tx` 和 `rx → in` 字节数，`tx_hwm`（槽）和 `rx_hwm`（字节），槽满、停挂、ZLP、撤回、丢弃及各类错误。计数自启动累计，32 位自然回绕；`nak` 是槽满次数，不是总线握手包计数。
+- **[指示灯](../../board/lights.c)**：每 10 ms 采样收发量，低有效活动灯延展约 40 ms；`led` 低四位为 TX1、RX1、TX2、RX2 的引脚回读。RGB 仅状态改变时由 GPTMR0 节拍驱动 HDMA4 写 GPIO TOGGLE，等待枚举蓝、HS 绿、FS 青。`rgb_frames` / `rgb_err` 反映 DMA 完成及输出末态，不代表目检通过。
 - **[CMSIS-DAP v2](../../applications/dap/probe.c)**：独立线程，HS / FS 分别报告 512 / 64 B，单包应答，满包不补 CDC 式 ZLP。OUT 槽满时 NAK，取走请求后立即重挂以允许 `TransferAbort`。先[检查请求与最大应答长度](../../applications/dap/command.c)，再调用未经修改的 [Arm 参考核心](../../applications/dap/reference/README.md)。仅 SWD，不宣告原子命令队列、JTAG 或 SWO。
 - **[HPM5301 SWD](../../board/dap/DAP_config.h)**：PA27 / PA26 用 GPIO SET、CLEAR 和 OE 切换，开启 IOC 输入回读供 `SWJ_Pins` 采样；PA10 开漏预置低，仅允许拉低或释放。未连接、DAP 断开、USB 复位和反初始化时释放三脚。用 `mcycle` 计延时，位操作期间允许中断，实际时钟受 GPIO 开销和抢占影响。
 - **诊断**：Boot、App 和异常输出都走 J6 UART0。异常先保存寄存器，再走独立栈和限时轮询发送，不依赖调度器、USB、堆或日志锁。[转储和验收](bringup.md)定义主机如何归档和判定结果。
 
 ## 4. 从 EVK 适配本板时必须改的地方
 
-- `board/pinmux.c`、`board.c`：补齐 UART2 的 PB08/09 和时钟。参考 BSP 的 UART2 TX DMA 选项误依赖 UART6，不为绕开它启用无关设备。`rtt_board.c` 的早期输出也要指向 UART0，不能让 `BOARD_APP_UART_BASE` 把日志送入桥接的 UART3。
+- 参考 BSP 的 UART2 TX DMA 选项误依赖 UART6，本板不通过该选项配置。早期输出指向 UART0，不能让 `BOARD_APP_UART_BASE` 把日志送入桥接的 UART3。
 - 复位和 Boot 期间 15 路目标信号高阻。PA24/25 设模拟模式，两个镜像初始化 USB 前都需 `usb_phy_using_internal_vbus(HPM_USB0)`。PY00/01、PA08/09 是低有效活动灯，不继承 EVK 的 USB ID/OC 复用。PA03 是 BOOT1，完成启动采样后才驱动 RGB；指示灯不得阻塞数据泵。
