@@ -18,7 +18,7 @@ App 与 Boot 分时占用同一个 USB 控制器。**CDC2 是升级命令入口�
 
 ## 1. 启动与日常升级
 
-M1 已实现镜像校验、试启动与故障停留；下文 USB 命令、重枚举和 YMODEM 传输是 M2 设计。
+M2 已实现下述启动与升级链路。[实板验收](bringup.md)区分了软件复位、硬复位和真实断电。
 
 ### 布局与职责
 
@@ -37,13 +37,13 @@ M1 已实现镜像校验、试启动与故障停留；下文 USB 命令、重枚
                              └─ 镜像有效 → 标记试启动 → 跳 App → 本地就绪确认
 ```
 
-- [试启动](../../board/watchdog.c)使用 PDGO GPR1，GPR0 留给 M2 [一次性升级请求](https://raw.githubusercontent.com/hpmicro/hpm_sdk/main/samples/cherryusb/device/dfu/common/hpm_dfu_trigger.c)。Boot 跳转前启动 EWDG0；M1 由 App 主线程延时跨过系统节拍后确认，再每 100 ms 喂狗。仅当 EWDG0 复位且上次启动未确认时拒绝重试。**断刷恢复只依赖 Flash 内容，不依赖保留寄存器。**
-- 正常启动不枚举 Boot CDC。Boot 校验板型、格式、长度、入口范围及整包完整性，交接时停用自身中断与 DMA，App 从自己的启动入口建立栈、向量和运行环境。M2 起将确认点推迟到本地 USB 服务就绪，不等 PC 打开串口。看门狗覆盖试启动，避免有效镜像早期死循环导致无法再升级。
+- [一次性升级请求](../../board/usb.c)使用 PDGO GPR0，Boot 读取后清零；[试启动](../../board/watchdog.c)使用 GPR1。仅当 EWDG0 复位且上次启动未确认时判为试启动失败。**断刷恢复只依赖 Flash 内容，不依赖保留寄存器。**
+- 正常启动不枚举 Boot CDC。Boot 校验板型、格式、长度、入口和 CRC32，启动 EWDG0，关闭中断后跳转。App 自建栈、向量和运行环境，[主线程](../../applications/main.c)在 USB 初始化和 aicli 线程启动后跨过系统节拍确认，再每 100 ms 喂狗，不等待主机枚举或打开串口。
 - 这是**单槽可重刷**，不是 A/B 回滚。运行后才出现的逻辑故障不保证自动回退；Boot 本身损坏走 J6。QFN48 的 [ROM ISP 仅列 UART0](https://www.hpmicro.com/Public/Uploads/uploadfile/files/20250205/HPM5300DSV011.pdf#page=75)，USB 升级由自己的 Boot 完成。
 
 ### 一条命令完成升级
 
-1. 主机先校验本地 `app.bin`。按设备身份和 UID 选择唯一 V2；已在 Boot 模式则直接进入第 3 步。多板不取第一块，重枚举不改选别的设备。
+1. [主机工具](../../tools/host/update.py)先校验本地 `app.bin`。按设备身份和 UID 选择唯一 V2；已在 Boot 模式则直接进入第 3 步。多板不取第一块，重枚举不改选别的设备。
 2. App 的 CDC2 接收 `fw update`，返回 `OK reboot=boot`，等应答发送完成后置标志并复位。升级期间两路桥、GPIO 输出和 SWD 均停止，目标信号回到高阻；J2 供电开关由硬件控制，不随命令关断。
 3. 主机关闭旧 tty，按**同一 UID + Boot PID** 等待单 CDC（`if00`）出现。Boot 周期发送 `C` 请求 CRC 模式，端口上只跑单文件 YMODEM-1K，不混入日志、提示符或行尾转换。手动升级时在新串口用终端的 YMODEM 发送功能选择同一文件。
 4. Boot 收完、回读校验并提交镜像，完成协议收尾后复位。主机重找同一 UID 的 App CDC2，查询 `info`，核对板型和构建 ID 才报成功。传输结束不等于新版已运行。
@@ -51,13 +51,13 @@ M1 已实现镜像校验、试启动与故障停留；下文 USB 命令、重枚
 **写入约束**
 
 - `app.bin` 首个 256 B 页为 [ALV2 镜像头](../../common/image.h)，载荷从 `0x80020100` 开始。[打包工具](../../tools/build/images.py)用未封装 ELF 的 SHA-256 前 16 个十六进制字符标识构建，回填 ELF 与镜像；[Boot](../../common/image.c)检查板型、版本、长度、入口、头和载荷 CRC32。先核对 YMODEM 文件长度和镜像头，再允许擦除；文件名不决定地址。CRC 用于检错，不是来源认证。
-- 先使旧头失效，缓存新头，按扇区擦、按页写载荷。**最后**在回读校验通过后提交新头。写入范围连同擦除对齐都不得越出 App 槽。断电重启只运行完整有效镜像，否则留在 Boot CDC，重跑原命令从头发送。
-- 接收端兼容 1 KiB 数据块和 128 B 短块，按声明长度裁掉尾部填充。传输偏移独立于 8 位块号；块号回绕、重复块和 ACK 丢失不重复擦写。取消、超时或写失败不得提交坏镜像。裸机接收器不依赖 RT-Thread 的设备和信号量。
-- 同一颗 XPI NOR 擦写期间，执行路径、所需常量和缓冲必须在 RAM / ROM；用 [XPI ROM API](https://raw.githubusercontent.com/hpmicro/hpm_sdk/main/soc/HPM5300/HPM5301/hpm_romapi.h) 和[片内执行约束](https://www.hpmicro.com/service-support/technical-articles/214)。控制中断取指与 USB 响应时延，按块完成写入再应答，实测最慢擦除和重传。
+- [裸机接收器](../../bootloader/ymodem.c)缓存新头，先擦首扇区使旧头失效，随后按需擦除、写载荷、逐页回读。**双 EOT、空批次结束块和 Flash 载荷 CRC32 全通过后才写头页**，回读通过再发最终 ACK。重启只运行完整有效镜像，否则停在 Boot CDC 等待从头发送。
+- 支持 1 KiB 和 128 B 块，按声明长度裁掉填充。文件偏移独立于 8 位块号，丢 ACK 后重复上一块只补应答。块 CRC16 错请求重传，取消、超时或写失败不提交镜像。
+- [Flash 实现](../../board/flash.c)只接受 App 槽内的页偏移。核实 NOR 容量、页和扇区大小后，用 ILM `.fast` 中的函数屏蔽中断并调用 BootROM，参数和源页放在 DLM，避免同片 XIP 在擦写中取指。
 
 ## 2. USB 与双路数据面
 
-App 是一个 IAD 复合设备，Boot 为独立单 CDC 身份。两模式使用同一芯片 UID、不同 PID，并与 V1 区分；正式发布使用获授权的 VID/PID。串口按接口号识别，不按系统分配的 COM / tty 顺序。
+[描述符](../../common/descriptors.c)：App 为 IAD 复合设备 `1209:a152`，Boot 为单 CDC `1209:a153`（`if00`，bulk `01 / 81`，通知 `82`）。两者从芯片 UUID 影子寄存器读取同一序列号（128 bit，32 个十六进制字符）。**仅供本地样板**，发布前须取得 VID/PID 授权。按身份和接口选端口，不依赖 tty 序号。
 
 | App 接口 | 功能 | Bulk OUT / IN | 通知 IN | 板端 |
 | --- | --- | --- | --- | --- |
@@ -68,7 +68,7 @@ App 是一个 IAD 复合设备，Boot 为独立单 CDC 身份。两模式使用�
 
 端点地址为十六进制。含 EP0 共 8 IN / 5 OUT，低于 [HPM5301 的 16 IN / 16 OUT](https://hpm-sdk.readthedocs.io/zh-cn/latest/api_doc/HPM5300_2HPM5301_2hpm__soc__feature_8h.html)。HS / FS 描述符按实际速率选择，bulk 最大包分别 512 / 64 B。DAP 保留 `CMSIS-DAP` 接口名，WinUSB 的 MS OS 2.0 子集改指接口 6；Windows 免驱需另测。
 
-**两路共用一份泵实现，每路独立状态、缓冲和工作线程。** UART2/3 由板级高速驱动独占，不再挂通用串口驱动抢中断或 DMA；UART0 留给诊断。ISR 只交接缓冲、记事件、唤醒线程，不解析命令、不打印。
+M2 仅启用[控制口](../../common/control.c)收发，另外两路 CDC 和 DAP 只枚举。**M4 两路桥共用一份泵实现，每路独立状态、缓冲和工作线程。** UART2/3 由板级高速驱动独占，不再挂通用串口驱动抢中断或 DMA；UART0 留给诊断。ISR 只交接缓冲、记事件、唤醒线程，不解析命令、不打印。
 
 | 方向 | 传输与拥塞处理 |
 | --- | --- |
@@ -81,8 +81,9 @@ App 是一个 IAD 复合设备，Boot 为独立单 CDC 身份。两模式使用�
 
 ## 3. 控制、探针与诊断
 
-- **aicli**：CDC2 独立命令线程，接受 LF / CRLF，一问一答，以 `OK [key=value ...]` 或 `ERR <code>` 结束；无异步日志、提示符或强制回显。`help`、`info`、`stat`、`gpio get`、`gpio in G0`、`gpio out G0 1`、`fw update` 为首版命令基线。`gpio get` 返回方向和电平位图，bit 0–7 对应 G0–G7；输出先预置电平再使能，非法参数不改变引脚。关闭终端不清输出，复位和升级回高阻。
-- **DAP**：独立命令线程，复用 V1 的 CMSIS-DAP 命令核心，板级重写 RISC-V 位操作、方向切换和时序。连接前和断开后释放信号，nRESET 只拉低或释放。不得长时间屏蔽 USB / UART 中断。
+- **[aicli](../../applications/aicli.c)**：CDC2 独立线程，接受最多 95 个可打印 ASCII 字符，以 CR、LF 或 CRLF 结束，忽略空行。每条只回一行，无提示符、回显或异步日志。`help` 列命令，`info` 返回板型、UID 和构建 ID，`stat` 返回 USB 速率与运行时间，`fw update` 切换到 Boot。成功回 `OK …`，非法行回 `ERR line`，未知命令回 `ERR unknown`。
+- **GPIO（M3）**：`gpio get` 返回方向和电平位图，bit 0–7 对应 G0–G7。`gpio in G0` 释放引脚，`gpio out G0 1` 先预置电平再使能，非法参数不改变引脚。关闭终端不清输出，复位和升级回高阻。
+- **DAP（M3）**：独立命令线程，复用 V1 的 CMSIS-DAP 命令核心，板级重写 RISC-V 位操作、方向切换和时序。连接前和断开后释放信号，nRESET 只拉低或释放。不得长时间屏蔽 USB / UART 中断。
 - **诊断**：Boot、App 和异常输出都走 J6 UART0。异常先保存寄存器，再走独立栈和限时轮询发送，不依赖调度器、USB、堆或日志锁。[转储和验收](bringup.md)定义主机如何归档和判定结果。
 
 ## 4. 从 EVK 适配本板时必须改的地方

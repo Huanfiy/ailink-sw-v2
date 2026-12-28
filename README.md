@@ -2,7 +2,9 @@
 
 `ailink v2.0`（HPM5301IEG1）的独立固件工程。延续 [ailink V1](../ailink/README.md) 的双路串口桥、SWD 探针和两级启动；新增第三路虚拟串口 `aicli`，把 GPIO、状态查询和升级入口收进终端。
 
-**M1 已上板：Boot 校验并启动 RT-Thread，J6 自动烧录、看门狗与 UART0 崩溃取证可用。V2 产品 USB 尚未实现。** [系统架构](docs/design/architecture.md) 定义固件和主机契约；[开发与验收](docs/design/bringup.md) 从已接好的 V1 → V2 → STM32H7 台架开始。引脚以[硬件交接表](../ailink-hw-v2/docs/design/hpm5301-pinout.md)为准，供电以[产品基线](../ailink-hw-v2/product.md)为准。
+**M2 已上板：Linux 下 USB HS / FS、`aicli`、单线升级和断刷后断电重传已实测。** CDC0、CDC1 和 DAP 目前只枚举，不驱动外部引脚。GPIO / SWD 在 M3，双路高速串口桥在 M4。
+
+[系统架构](docs/design/architecture.md) · [开发与验收](docs/design/bringup.md) · [硬件交接表](../ailink-hw-v2/docs/design/hpm5301-pinout.md) · [供电边界](../ailink-hw-v2/product.md)
 
 ## 首版边界
 
@@ -15,6 +17,18 @@
 | 开发、空板、Boot 损坏 | V1 → J6 | UART0 ROM ISP、硬复位、早期日志和可离线解析的崩溃转储，不依赖 V2 USB |
 
 先验收 Linux。PWM、ADC、SPI、I²C、硬件流控后置；不兼容 V1 的 EP0 GPIO/PWM 私有命令，不移植外置 Flash 文件系统。V2 给别人做 SWD 与开发 V2 本身是两条独立链路。
+
+## 一根 USB-C 线升级
+
+适用于已装 M2 Boot 的 V2。Linux 需 Python 3.10+（含 venv）、`lrzsz` 的 `sb` 和串口读写权限。关闭占用控制口的终端；拿到带镜像头的 `app.bin` 即可升级，不需要 V1、交叉工具链或 SDK。
+
+```bash
+./run.sh update build/release/app.bin    # 可替换为收到的 app.bin 路径
+```
+
+多台板加 `--uid <V2序列号>`。工具先校验镜像，再从 `aicli` 切换到 Boot 单 CDC，经 YMODEM-1K 发送，重连同一 UID 并核对 `info` 的构建 ID。看到 `verified App` 才算成功。**断刷后重跑同一条命令**，已在 Boot 则直接重传。单槽不保留旧版，不会改写 Boot 或自动转用 J6。
+
+手动操作：按 `/dev/serial/by-id/` 选 V2 的 `if04`，发送 `help`、`info`、`stat` 或 `fw update`（LF / CRLF）。收到 `OK reboot=boot` 后切到同 UID 的 **Boot `if00`**，用终端的二进制 YMODEM 发送单个 `app.bin`，完成后回到 App `if04` 查 `info`。不要把 App 的 `if00` 当成升级口。
 
 ## 构建
 
@@ -48,11 +62,11 @@ Linux x86-64，需 Python 3.10+（含 venv）、curl、unzip、GNU RV32 交叉�
 run.sh + SConstruct              统一入口，Boot 与 App 分别编译、链接、生成镜像
 bootloader/                      裸机启动裁决、单 CDC、YMODEM 接收、Flash 安装
 applications/                    RT-Thread App
-  usb_bridge/                    复合设备、CDC 线路控制、两路数据泵
-  aicli/                         CDC2 行协议、命令分发、GPIO 与状态命令
-  dap/                           DAP 传输与命令执行
+  aicli.c                        CDC2 行协议、状态查询与升级入口
+  usb_bridge/                    CDC 线路控制、两路数据泵（规划）
+  dap/                           DAP 传输与命令执行（规划）
   diag/                          运行计数与状态查询（规划）
-common/                          镜像格式、板型、启动请求与校验；不依赖 RTOS
+common/                          镜像校验、USB 描述符与控制口；不依赖 RTOS
 board/                           本板引脚、时钟、启动/陷阱入口、链接布局、HPM 外设适配
 packages/                        按版本获取的只读依赖
 tools/build/                     镜像封装、符号与内存报告
@@ -63,7 +77,3 @@ docs/design/                     当前设计与台架验收依据
 - **App**：RT-Thread `v5.2.2` + 内置 CherryUSB + HPM SDK。以 `$RTT_ROOT/bsp/hpmicro/hpm5301evklite` 为起点，新建本板 BSP。固定 [rtt-pkg-hpm-sdk v1.10.0](https://github.com/hpmicro/rtt-pkg-hpm-sdk/tree/v1.10.0)。当前裁剪配置在 `board/rtconfig.h`，静态线程，无堆；沿用参考 BSP 的启动与陷阱入口，不执行其 EVK 板级初始化。
 - **Boot**：独立裸机目标，复用相同版本的 HPM SDK、CherryUSB 设备栈与最小板级代码，不链接 RT-Thread 或 App。`board/layout.py` 定义分区和 NOR 参数，`tools/build/images.py` 用实际 ELF 装载段检查启动头与分区边界。
 - **依赖方向**：业务 → 板级接口 / 协议栈 → SDK。寄存器和 DMA 细节只进 `board/`；内核和第三方只读。沿用 V1 静态资源、短 ISR、错误上报原则；保留 CMSIS-DAP 参考实现及许可，替换平台动作。V1 和硬件仓只作参考，不参与构建。
-
-## 下一阶段
-
-M2 实现 `./run.sh update <app.bin>` 单线 USB 升级。只分发带板型和校验头的 `app.bin`，不分发 Boot 或整片镜像。当前镜像无效或试启动失败时 Boot 打印拒绝原因并停留，恢复仍走 J6。
