@@ -1,15 +1,12 @@
 """Read STM32H7 IDs through V2 SWD. Only --halt-test pauses and modifies a target."""
 
 import argparse
-import os
-from pathlib import Path
 import struct
 import time
 
-import usb.core
 import usb.util
 
-from tools.host import update
+from tools.host.usb_device import device
 
 DPIDR = 0x6BA02477
 # DAP_Transfer encodes A[3:2] and APnDP. read() adds RnW.
@@ -110,11 +107,19 @@ class Probe:
                 exercise(self, chip)
             if seconds:
                 self.command(0x11, struct.pack('<I', 8000000), b'\0')
+                depth = self.info(0xfe)[0]
+                if depth not in (1, 2):
+                    raise RuntimeError('unexpected DAP packet count')
                 start = time.monotonic()
                 blocks = checks = 0
                 while time.monotonic() - start < seconds and not (stop and stop.is_set()):
-                    self.command(6, block, expect)
-                    blocks += 1
+                    for _ in range(depth):
+                        self.dev.write(0x03, b'\x06' + block, 1500)
+                    for _ in range(depth):
+                        data = bytes(self.dev.read(0x83, self.mps, 1500))
+                        if data != b'\x06' + expect:
+                            raise RuntimeError(f'bad DPIDR block {blocks}')
+                        blocks += 1
                     if blocks % 128 == 0:
                         if self.chip_id() != chip:
                             raise RuntimeError('H7 chip ID changed')
@@ -126,21 +131,8 @@ class Probe:
 
 
 def check(uid, seconds=0, halt_test=False, stop=None):
-    port = update.select(uid, update.APP)
-    parent = (Path('/sys/class/tty') / Path(port.device).name / 'device').resolve().parent
-    bus, address = (int((parent / key).read_text()) for key in ('busnum', 'devnum'))
-    node = f'/dev/bus/usb/{bus:03d}/{address:03d}'
-    if not os.access(node, os.R_OK | os.W_OK):
-        raise PermissionError(f'DAP needs raw USB read/write access: {node} (V2 {port.serial_number})')
-    dev = usb.core.find(idVendor=update.VID, idProduct=update.APP, bus=bus, address=address)
-    if dev is None:
-        raise RuntimeError('V2 disappeared')
-    try:
-        if dev.serial_number != port.serial_number:
-            raise RuntimeError('V2 serial number mismatch')
-        Probe(dev).check(port.serial_number, seconds, halt_test, stop)
-    finally:
-        usb.util.dispose_resources(dev)
+    with device(uid) as dev:
+        Probe(dev).check(dev.serial_number, seconds, halt_test, stop)
 
 
 if __name__ == '__main__':
