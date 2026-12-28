@@ -1,6 +1,6 @@
 # 开发台架与自动化验收
 
-先打通**空板可重刷、异常可定位**，再做产品功能。以下是执行计划，不是通过记录。主机入口见 [README](../../README.md)，镜像和 USB 契约见[系统架构](architecture.md)。
+先打通**空板可重刷、异常可定位**，再做产品功能。M0 已验证构建和台架通信；M1 起为待执行计划。主机入口见 [README](../../README.md)，镜像和 USB 契约见[系统架构](architecture.md)。
 
 ## 1. 一次接线，三条独立路径
 
@@ -10,13 +10,13 @@ PC ── USB ──────────────────────
                                               V2 J2 ── SWD ── STM32H7（自供电）
 ```
 
-用户已按下表接好 V1 → V2 五线，另将自供电 H7 接到 V2 SWD。主机已看到 V1 的 `if00` / `if02`；尚未验证电气连通、ROM 握手、V2 枚举和 H7 识别。空板不要求出现 USB 设备。
+V1 → V2 已按下表接通，自供电 H7 接到 V2 SWD。空板不要求出现 USB 设备。V2 产品 USB 和 H7 探针功能尚未验证。
 
 | V1（3.3 V 逻辑） | V2 背面 J6 | 用途 |
 | --- | --- | --- |
 | 串口 A TX / PC6，`if00` | 4 · PA01 / UART0_RX | 主机 → ROM ISP |
 | 串口 A RX / PC7，`if00` | 3 · PA00 / UART0_TX | ROM 应答、Boot/App 日志、转储 → 主机 |
-| GPIO bit0 / PB0 | 6 · BOOT0 | 进 ISP 时拉高，平时释放，由板载下拉选正常启动 |
+| GPIO bit0 / PB0 | 6 · BOOT0 | 复位期间进 ISP 拉高、正常启动拉低，采样后释放 |
 | GPIO bit1 / PB1 | 5 · RESETN | 输出低复位，切输入释放，由板载上拉恢复 |
 | GND | 2 · GND | 公共地 |
 
@@ -24,13 +24,14 @@ PC ── USB ──────────────────────
 
 ## 2. 自动开发闭环
 
-### 第一步：复位进 ROM，只读识别 Flash
+### M0 实测：`./run.sh test rom`
 
-1. 锁定 V1 的 VID/PID、产品串、UID 和 `if00`；由同一 USB 父设备打开 EP0 控制和串口。参考 [V1 GPIO 工具](../../../ailink/tools/host/ailink-gpio.py)的掩码语义，不沿用“取第一台”的发现逻辑。排除端口占用、引脚占用或 PWM 冲突，只碰 bit0/1。多板需显式选择。
-2. 单独验证 [先楫 Linux 量产工具](https://github.com/hpmicro/hpm_manufacturing_tool/releases)的[串口命令行](https://kb.hpmicro.com/2024/12/17/hpmicro-manufacturing-tool-使用命令行实现flash镜像烧写以及批量烧写的/)能否指定 V1 的 `/dev/ttyACM*`、非交互握手、读身份与回读校验。首轮只进 ISP、识别 HPM5301 和片内 NOR、退出再进，不擦写。不要把日志波特率、USB 示例或其他型号的 Flash 参数套给 ISP。
-3. 核实擦除粒度、NOR 配置、ELF 载入段、BIN 首地址与分区。目标不唯一、身份或布局不符、读回失败均停止，保存工具输出；禁止盲扫其他串口、整片擦除或写 OTP。
+- [预检程序](../../tools/host/rom.py)按 V1 产品串、VID/PID、UID 和 USB 父设备绑定 EP0 与 `if00`，用[掩码命令](../../../ailink/tools/host/ailink-gpio.py)只操作 PB0/PB1。端口占用、两脚非输入、PWM 未停或空闲电平不对均中止；不会自行接管残留输出。复位时主动给 BOOT0 确定电平，不依赖刚从高电平释放时的下拉时序。
+- [官方 Linux CLI v0.7.0](https://github.com/hpmicro/hpm_manufacturing_tool/releases/tag/v0.7.0) 指定 `-p /dev/ttyACM…`，默认 115200。连续 3 轮进出 ISP 成功：ROM `V1.2.0`，SoC Rev `V1.0.0`。`query-rte` 返回的是版本与 ISP 可见内存范围（ILM 128 KiB、DLM 96 KiB），**不是唯一料号**，也不能据此推断 App 全部可用 RAM。
+- 直接查询未配置的 XPI 返回 `1001009`。先向 ILM `0x200` 临时写入 [NOR 参数](../../board/layout.py)再 `config-memory`，实测 NOR `0x80000000`–`0x800fffff`，1 MiB，页 256 B、扇区 4 KiB、块 64 KiB；每轮从 `0x80000400` 两次读取 16 B 一致。退出复核 BOOT0=0、RESETN=1、两脚输入。未擦写 Flash，未访问 OTP。
+- **M1 写入前提**：核对目标板型、擦除范围、[镜像载入地址](../../tools/build/images.py)和分区，禁止整片擦除或写 OTP。此 ROM 对 `verify-checksum` 返回 `1002000`（不支持）；改用 `read-memory` 全量读回和本地镜像逐字节比较。M0 的短读不能替代写后校验。
 
-### 每轮 `./run.sh dev`
+### M1 计划：每轮 `./run.sh dev`
 
 ```text
 构建并归档 → 锁 V1 → 进 UART0 ISP → 指定区间写入与回读
@@ -39,9 +40,9 @@ PC ── USB ──────────────────────
 
 | 阶段 | 控制动作与判据 |
 | --- | --- |
-| 进 ISP | V1 用 `dir` / `set` 拉低 RESETN，置 BOOT0 高，稳定后释放 RESETN；复位低脉宽至少 300 µs，初始按 10 ms。等 ROM 握手成功再释放 BOOT0。**不用** V1 的正脉冲 `pulse`，也不主动推高 RESETN |
+| 进 ISP | V1 用 `dir` / `set` 拉低 RESETN，置 BOOT0 高，稳定后释放 RESETN；复位低脉宽至少 300 µs，初始按 10 ms。等启动采样完成再释放 BOOT0。**不用** V1 的正脉冲 `pulse`，也不主动推高 RESETN |
 | 写入 | 烧录器独占串口，禁止日志进程抢读。空板首刷或 Boot 修改用 `dev --boot` 写 Boot + App；日常 `dev` 只允许写 App。若量产工具不能限定擦写范围，先停下解决，不能默认回退全刷 |
-| 捕获首字节 | 烧录器退出后，再次拉低并保持 RESETN，释放 BOOT0；以 **115200 8N1、raw** 打开 V1 A 路并启动读取，清掉 ISP 残留后再释放 RESETN。先听后复位，避免 V1 的未开口丢弃策略吞掉早期日志 |
+| 捕获首字节 | 烧录器退出后，再次拉低并保持 RESETN，置 BOOT0 低；以 **115200 8N1、raw** 打开 V1 A 路并启动读取，清掉 ISP 残留后再释放 RESETN，完成采样后释放 BOOT0。先听后复位，避免 V1 的未开口丢弃策略吞掉早期日志 |
 | 判定 | 等 Boot 启动原因、App 构建 ID 和就绪标记。USB 功能阶段再核对枚举身份与 `info`。遇异常先保存现场，未匹配版本、超时或收到坏帧都不算通过 |
 | 收尾 | 失败或中断也释放 BOOT0 和 RESETN 为输入，关闭本轮占用。下轮先重读 GPIO 状态；V1 掉线则要求人工核实，不自动改选另一台 |
 
@@ -60,7 +61,7 @@ V1 的 `if02` 留作可选低速对端。开发阶段从 J6 反复更新；**用
 
 | 阶段 | 实施与可观察结果 |
 | --- | --- |
-| M0 · 工具与 ROM | 固定 RV32 编译器、HPM SDK 与构建环境，复现 Boot/App 两份链接图。按第 2 节完成指定端口的 ROM 只读握手和复位循环，再开放烧写 |
+| M0 · 已通过 | Debug / Release 均能从干净目录复建 Boot/App ELF 与 MAP，BIN 与清单逐字节一致；第 2 节台架预检已通过。首次烧写属于 M1 |
 | M1 · 最小可诊断系统 | Boot 校验并启动最小 RT-Thread App；连续 10 次自动复位均抓到正确构建 ID。验证异常、断言、卡死取证；故意让 App 不启动仍能由 V1 重刷 |
 | M2 · USB 与正式升级 | 先通 Boot 单 CDC，再验证 App 三 CDC + DAP 描述符、UID、HS / FS 和 aicli。自动升级、手动 YMODEM、断刷救回全部通过下表；早期死循环触发 Boot CDC |
 | M3 · GPIO 与探针 | `gpio get/in/out` 验 8 位方向、电平和复位高阻。V2 以 CMSIS-DAP v2 连接自供电 H7，按 V2 UID 选探针，先 `DAP_Info`、SWD DP IDCODE，再读可访问的芯片 ID；不默认 halt、复位、解锁或改写 H7 |

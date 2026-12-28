@@ -2,7 +2,7 @@
 
 `ailink v2.0`（HPM5301IEG1）的独立固件工程。延续 [ailink V1](../ailink/README.md) 的双路串口桥、SWD 探针和两级启动；新增第三路虚拟串口 `aicli`，把 GPIO、状态查询和升级入口收进终端。
 
-**M0：已实现独立链接的裸机 Boot 和 RT-Thread App 骨架，尚未烧写。** [系统架构](docs/design/architecture.md) 定义固件和主机契约；[开发与验收](docs/design/bringup.md) 从已接好的 V1 → V2 → STM32H7 台架开始。引脚以[硬件交接表](../ailink-hw-v2/docs/design/hpm5301-pinout.md)为准，供电以[产品基线](../ailink-hw-v2/product.md)为准。
+**M0：Boot / App 已独立构建，V1 → J6 的 ROM 握手与 NOR 回读已实测。尚未烧写或验证固件运行。** [系统架构](docs/design/architecture.md) 定义固件和主机契约；[开发与验收](docs/design/bringup.md) 从已接好的 V1 → V2 → STM32H7 台架开始。引脚以[硬件交接表](../ailink-hw-v2/docs/design/hpm5301-pinout.md)为准，供电以[产品基线](../ailink-hw-v2/product.md)为准。
 
 ## 首版边界
 
@@ -26,6 +26,16 @@ Linux x86-64，需 Python 3.10+（含 venv）、curl、unzip、GNU RV32 交叉�
 ```
 
 `build/{debug,release}/` 下分别生成 `boot.elf/.map`、`app.elf/.map`、`boot.bin` 和 `app.payload.bin`。`images.json` 给出实际载入地址、入口、长度和 SHA-256。**M0 只用于检查链接与镜像布局**：Boot 未实现 App 跳转，App 首个 256 B 页留给后续镜像头，`app.payload.bin` 不是升级包。
+
+## 台架预检
+
+按[五线接法](docs/design/bringup.md)确认 V2 独立供电、V1 两根 GPIO 空闲。主机需 `libusb`、`fuser`、`tar`，以及 V1 的 USB 和串口读写权限。首次调用自动下载并校验先楫 Linux 工具。
+
+```bash
+./run.sh test rom       # 多台 V1 加 --uid <V1序列号>
+```
+
+**会复位 V2**，向临时 ILM 写入 16 字节 NOR 配置，查询容量并回读，不编程或擦除 Flash、不访问 OTP、不驱动 H7。退出时选择正常启动并释放 PB0/PB1。
 
 ## 工程框架（含后续模块）
 
@@ -57,6 +67,5 @@ docs/design/                     当前设计与台架验收依据
 | --- | --- |
 | `./run.sh dev [--boot]` | 构建调试版，经 V1 烧 App、校验、复位、抓日志并解码异常；空板首刷或改 Boot 才显式加 `--boot` 同刷两段 |
 | `./run.sh update <app.bin>` | 日常单线升级；只需发布镜像和主机工具，不需要 V1、编译器或 SDK |
-| `./run.sh test <项目>` | 按台架执行独立验收项；缺接线或目标时明确报告未验证 |
 
 发布给用户的是**带板型和校验头的 `app.bin`**，不是裸代码段或整片镜像。调试与发布均保留同构建的未剥离 ELF，按构建 ID 归档；本机端口、器件序列号、日志和构建产物不入库。
