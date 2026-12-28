@@ -18,6 +18,8 @@ App 与 Boot 分时占用同一个 USB 控制器。**CDC2 是升级命令入口�
 
 ## 1. 启动与日常升级
 
+M1 已实现镜像校验、试启动与故障停留；下文 USB 命令、重枚举和 YMODEM 传输是 M2 设计。
+
 ### 布局与职责
 
 | XPI0 地址（左闭右开） | 容量 | 所有权 |
@@ -35,8 +37,8 @@ App 与 Boot 分时占用同一个 USB 控制器。**CDC2 是升级命令入口�
                              └─ 镜像有效 → 标记试启动 → 跳 App → 本地就绪确认
 ```
 
-- Boot 读并消费一次性升级请求，首选 [PDGO GPR 保留标志 + PPOR 软件复位](https://raw.githubusercontent.com/hpmicro/hpm_sdk/main/samples/cherryusb/device/dfu/common/hpm_dfu_trigger.c)。试启动标志与升级请求分开；按复位原因判读，在实板核实软件复位、看门狗和断电的保留边界。**断刷恢复只依赖 Flash 内容，不依赖保留寄存器。**
-- 正常启动不枚举 Boot CDC。Boot 校验板型、格式、长度、入口范围及整包完整性，交接时停用自身中断与 DMA，App 从自己的启动入口建立栈、向量和运行环境。App 在本地初始化成功、USB 服务就绪后确认启动，不等 PC 打开串口。看门狗覆盖试启动，避免有效镜像早期死循环导致无法再升级。
+- [试启动](../../board/watchdog.c)使用 PDGO GPR1，GPR0 留给 M2 [一次性升级请求](https://raw.githubusercontent.com/hpmicro/hpm_sdk/main/samples/cherryusb/device/dfu/common/hpm_dfu_trigger.c)。Boot 跳转前启动 EWDG0；M1 由 App 主线程延时跨过系统节拍后确认，再每 100 ms 喂狗。仅当 EWDG0 复位且上次启动未确认时拒绝重试。**断刷恢复只依赖 Flash 内容，不依赖保留寄存器。**
+- 正常启动不枚举 Boot CDC。Boot 校验板型、格式、长度、入口范围及整包完整性，交接时停用自身中断与 DMA，App 从自己的启动入口建立栈、向量和运行环境。M2 起将确认点推迟到本地 USB 服务就绪，不等 PC 打开串口。看门狗覆盖试启动，避免有效镜像早期死循环导致无法再升级。
 - 这是**单槽可重刷**，不是 A/B 回滚。运行后才出现的逻辑故障不保证自动回退；Boot 本身损坏走 J6。QFN48 的 [ROM ISP 仅列 UART0](https://www.hpmicro.com/Public/Uploads/uploadfile/files/20250205/HPM5300DSV011.pdf#page=75)，USB 升级由自己的 Boot 完成。
 
 ### 一条命令完成升级
@@ -48,7 +50,7 @@ App 与 Boot 分时占用同一个 USB 控制器。**CDC2 是升级命令入口�
 
 **写入约束**
 
-- 镜像头含格式版本、板型、真实长度、入口、构建 ID、头和载荷 CRC32。先核对 YMODEM 文件长度和镜像头，再允许擦除；文件名不决定地址。CRC 用于检错，不是来源认证。
+- `app.bin` 首个 256 B 页为 [ALV2 镜像头](../../common/image.h)，载荷从 `0x80020100` 开始。[打包工具](../../tools/build/images.py)用未封装 ELF 的 SHA-256 前 16 个十六进制字符标识构建，回填 ELF 与镜像；[Boot](../../common/image.c)检查板型、版本、长度、入口、头和载荷 CRC32。先核对 YMODEM 文件长度和镜像头，再允许擦除；文件名不决定地址。CRC 用于检错，不是来源认证。
 - 先使旧头失效，缓存新头，按扇区擦、按页写载荷。**最后**在回读校验通过后提交新头。写入范围连同擦除对齐都不得越出 App 槽。断电重启只运行完整有效镜像，否则留在 Boot CDC，重跑原命令从头发送。
 - 接收端兼容 1 KiB 数据块和 128 B 短块，按声明长度裁掉尾部填充。传输偏移独立于 8 位块号；块号回绕、重复块和 ACK 丢失不重复擦写。取消、超时或写失败不得提交坏镜像。裸机接收器不依赖 RT-Thread 的设备和信号量。
 - 同一颗 XPI NOR 擦写期间，执行路径、所需常量和缓冲必须在 RAM / ROM；用 [XPI ROM API](https://raw.githubusercontent.com/hpmicro/hpm_sdk/main/soc/HPM5300/HPM5301/hpm_romapi.h) 和[片内执行约束](https://www.hpmicro.com/service-support/technical-articles/214)。控制中断取指与 USB 响应时延，按块完成写入再应答，实测最慢擦除和重传。
