@@ -7,8 +7,10 @@ usage() {
     echo 'Usage: ./run.sh build [debug|release]'
     echo '       ./run.sh dev [--boot] [--uid V1_SERIAL]  # programs App; --boot includes Boot'
     echo '       ./run.sh log [capture.uart] [--uid V1_SERIAL]  # live UART0 or offline dump'
+    echo '       ./run.sh update <app.bin> [--uid V2_SERIAL]   # USB only, never uses J6'
     echo '       ./run.sh test rom [--uid V1_SERIAL]  # resets V2; ROM probe only'
     echo '       ./run.sh test m1 [--uid V1_SERIAL]   # resets and faults installed Debug App'
+    echo '       ./run.sh test m2 <app.bin> [--uid V2_SERIAL]  # interrupts and rewrites App over USB'
 }
 
 # Extract verified upstream packages locally, never into the system SDK.
@@ -32,7 +34,7 @@ case ${1:-help} in
     help|-h|--help) usage; exit 0 ;;
 esac
 actions=()
-for name in build dev log test; do
+for name in build dev log update test; do
     if [[ $name == "$1"* ]]; then actions+=("$name"); fi
 done
 if (( ${#actions[@]} != 1 )); then usage >&2; exit 2; fi
@@ -53,12 +55,14 @@ case ${actions[0]} in
         exec .venv/bin/scons -Q -j"$(nproc)" mode="${1:-release}"
         ;;
     log) exec .venv/bin/python -m tools.host.dump "$@" ;;
+    update) exec .venv/bin/python -m tools.host.update "$@" ;;
     test|dev)
         module=tools.host.dev
         if [[ ${actions[0]} == test ]]; then
             case ${1:-} in
                 rom) module=tools.host.rom; shift ;;
                 m1) shift; ./run.sh build debug; exec .venv/bin/python -m tools.host.m1 "$@" ;;
+                m2) shift; exec .venv/bin/python -m tools.host.m2 "$@" ;;
                 *) usage >&2; exit 2 ;;
             esac
         else
