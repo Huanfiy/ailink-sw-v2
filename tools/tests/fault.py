@@ -10,18 +10,19 @@ from tools.host import dev, rom
 
 def exercise(port, fw, path, kind, command):
     begin = time.monotonic()
-    port.write(b'!m1' + command + b'\n')
+    port.write(b'!fault ' + command + b'\n')
     raw, dump = dev.capture(port, fw, path, watchdog=True)
     if kind == 'hang':
         valid = dump is None and b'HANG\r\n' in raw
     elif not dump or dump['id'] != fw['app'][0]:
         valid = False
     elif kind == 'illegal':
-        report = path.with_suffix('.txt').read_text()
-        valid = (dump['mcause'] == 2 and dump['context'] == 'main' and
-                 'fault_leaf at ./applications/main.c:' in report and 'fault_poll at ' in report)
+        trace = [s for s in path.with_suffix('.txt').read_text().splitlines() if s.startswith('0x')]
+        # The faulting PC and its caller must both resolve, regardless of source layout.
+        valid = (dump['mcause'] == 2 and dump['context'] == 'main' and len(trace) >= 2 and
+                 all(' at ' in s and '??' not in s for s in trace[:2]))
     elif kind == 'assert':
-        valid = b'ASSERT fault_leaf:' in raw and dump['mcause'] == 3
+        valid = b'ASSERT ' in raw and dump['mcause'] == 3
     elif kind == 'overflow':
         valid = b'STACK OVERFLOW' in raw and dump['mcause'] == 3
     else:

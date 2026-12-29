@@ -29,7 +29,7 @@ __attribute__((noinline)) static void fault_leaf(char kind)
 
 __attribute__((noinline)) static void fault_poll(void)
 {
-    static char cmd[5];
+    static char cmd[sizeof("!fault i\n") - 1];
     static unsigned count;
     int c;
     while ((c = console_getc()) >= 0) {
@@ -38,8 +38,8 @@ __attribute__((noinline)) static void fault_poll(void)
         }
         if (count < sizeof(cmd)) {
             cmd[count++] = (char)c;
-            if (count == sizeof(cmd) && !rt_memcmp(cmd, "!m1", 3) && c == '\n') {
-                fault_leaf(cmd[3]);
+            if (count == sizeof(cmd) && c == '\n' && !rt_memcmp(cmd, "!fault ", sizeof(cmd) - 2)) {
+                fault_leaf(cmd[sizeof(cmd) - 2]);
             }
         }
     }
