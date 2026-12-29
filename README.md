@@ -1,54 +1,68 @@
 # ailink V2
 
-**用一根 USB-C 线，同时收两路串口日志、用脚本控制 GPIO、用 GDB 调试目标板。**
-
-ailink 是面向嵌入式工程师的开源自动化调试工具。控制命令走独立的 `aicli` 口，不会混入目标板的串口数据。
-
-本仓提供 V2 固件和 Linux 主机工具。[Windows 11](docs/validation.md#windows) 使用系统自带的 `usbser` 和 `WinUSB` 即可识别三路 COM 和 CMSIS-DAP 探针。
+[![CI](https://github.com/Huanfiy/ailink-sw-v2/actions/workflows/ci.yml/badge.svg)](https://github.com/Huanfiy/ailink-sw-v2/actions/workflows/ci.yml)
+[![Host: Linux | Windows 11](https://img.shields.io/badge/Host-Linux%20%7C%20Windows%2011-4c9c65)](docs/validation.md#4-usb-与外部接口)
+[![MCU: HPM5301](https://img.shields.io/badge/MCU-HPM5301-e58b36)](https://www.hpmicro.com/Public/Uploads/uploadfile/files/20250205/HPM5300DSV011.pdf)
+[![RTOS: RT-Thread](https://img.shields.io/badge/RTOS-RT--Thread-d43832)](https://github.com/RT-Thread/rt-thread)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-007ec6)](LICENSE)
 
 ![开发机通过 USB-C 连接 ailink V2：脚本经 if04 控制 8 路 GPIO，if00 和 if02 各提供一路 10 Mbaud 串口，GDB 经 if06 调试 SWD 目标](docs/images/ailink.svg)
 
-[硬件与引脚](https://github.com/Huanfiy/ailink-hw-v2#引脚与接线速查) · [构建与首刷](CONTRIBUTING.md) · [固件架构](docs/architecture.md) · [实板数据](docs/validation.md) · [CI](https://github.com/Huanfiy/ailink-sw-v2/actions/workflows/ci.yml)
+**用一根 USB-C 线，同时收两路串口日志、用脚本控制 GPIO、用 GDB 调试目标板。**
 
-## 先读一次板上状态
+ailink 是面向嵌入式工程师的开源自动化调试工具。两路串口专门收发目标板数据，控制命令走独立的 `aicli` 口。
 
-已有固件的 V2 只需接上 USB-C，不必连接目标板。在 Linux 上准备 Python 3.10+（含 `venv`）和串口读写权限，在仓库根目录执行：
+[硬件与引脚](https://github.com/Huanfiy/ailink-hw-v2#引脚与接线速查) · [构建与首刷](CONTRIBUTING.md#build) · [固件架构](docs/architecture.md) · [实板数据](docs/validation.md)
 
-```bash
-./run.sh cli info        # 板型、序列号、固件构建 ID
-./run.sh cli stat        # USB 速率、运行时间、两路串口计数
-./run.sh cli gpio get    # 读取 G0–G7，不改变方向
+## 即插即用
+
+接上 USB-C，Linux 和 [Windows 11](docs/validation.md#windows) 使用系统驱动即可识别三个串口和一个 CMSIS-DAP v2 探针。
+
+用串口终端打开 `aicli` 控制口：
+
+- **Linux**：在 `/dev/serial/by-id/` 中选文件名**末尾为 `-if04`** 的串口。三个串口名都含有 `CLI-if04`。
+- **Windows**：在设备管理器中选硬件 ID 含 `MI_04` 的 COM 口。
+
+输入 `info` 并按回车，即可读到板型、序列号和固件构建 ID：
+
+```text
+OK board=ailink-v2 uid=… build=…
 ```
 
-首次运行自动准备 `.venv`。多块板同时在线时加 `--uid <序列号>`。`cli` 成功时只向标准输出写一行 `OK …`；失败时向标准错误写原因，退出码非零。
-
-例如，`OK dir=0x01 level=0x05` 表示只有 G0 配成输出，G0 和 G2 读到高电平。**关闭程序不会释放输出**。确认 G0 未接其他输出后，才可驱动它：
-
-```bash
-./run.sh cli gpio out G0 1    # 输出高电平
-./run.sh cli gpio in G0       # 恢复输入
-```
-
-也可直接用串口终端发 `help`。Linux 下按 `/dev/serial/by-id/` 中的 UID 和末尾 **`-if04`** 选控制口；产品名中的 `CLI-if04` 会出现在三个串口名里，不能据此选口。
+输入 `help` 列出命令，`stat` 查看 USB 速率和串口计数，`gpio get` 读取 G0–G7 的方向与电平。
 
 ## 连接目标板
 
-目标信号为 **3.3 V**。共地；自供电目标不接 J2.2、J2.6 两个电源脚。
+目标信号为 **3.3 V**。ailink 与目标板共地。目标板自供电时，`5V` 和 `3V3` 两个电源脚留空。
 
-- **双路 UART**：`if00` 对应 TX1/RX1，`if02` 对应 TX2/RX2。TX 接对端 RX。USB HS 下两路已同时跑通 10 Mbaud 全双工；`usb=FS` 时不保证满速。
-- **SWD**：接 J2.8 SWCLK、J2.10 SWDIO 和 GND，勿并接另一只探针。GDB 可通过 OpenOCD 使用 `if06` 的 CMSIS-DAP v2 接口。`./run.sh test dap` 仅读目标 DPIDR，不停核。见 [USB 权限与接线](CONTRIBUTING.md#swd)。
+### 双路 UART
 
-## 构建与升级
+`if00`（Windows `MI_00`）对应 TX1/RX1，`if02`（`MI_02`）对应 TX2/RX2。TX 接对端 RX。采集启动日志时，**先按目标波特率打开串口，再复位目标板**。
 
-```bash
-./run.sh test                            # 离线回归，只需主机 C 编译器和 Python
-./run.sh build                           # 生成 build/release/ 下的 Boot 和 App
-./run.sh update build/release/app.bin    # 只更新 App；已有 app.bin 可直接从这步开始
+`stat` 显示 `usb=HS` 时，[两路已同时跑通 10 Mbaud 全双工](docs/validation.md#uart)。
+
+### SWD 调试
+
+先断开其他探针。按 ailink 背面丝印接线：`CLK` 接目标板的 `SWCLK`，`DIO` 接 `SWDIO`，`GND` 接 `GND`。
+
+在调试器中选择 **CMSIS-DAP v2** 和 **SWD**。使用 GDB 时通过 OpenOCD 连接探针。
+
+### GPIO 控制
+
+确认 G0 未接其他输出，再从控制口逐行发送。**关闭终端后引脚仍保持输出**，用 `gpio in G0` 释放：
+
+```text
+gpio out G0 1
+gpio get
+gpio in G0
 ```
 
-[首次构建](CONTRIBUTING.md#build)会下载交叉工具链。USB 升级要求板上已有 Boot、主机已安装 `lrzsz`。空板或 Boot 损坏请走 [J6 首刷](CONTRIBUTING.md#j6)。
+例如，`gpio get` 返回 `OK dir=0x01 level=0x05`，表示只有 G0 配成输出，G0 和 G2 读到高电平。
 
-升级前关闭控制口终端。看到 `verified App` 才表示同一块板已运行指定版本。**断刷后重跑同一条 `update`**；单槽不保留旧版。
+## 自动化与固件
+
+- **Linux 自动化**：单独下载 [run.sh](run.sh)，用 `bash run.sh cli info` 读取板上信息。见[脚本调用](CONTRIBUTING.md#cli)。
+- **固件升级**：通过 USB [更新 App](CONTRIBUTING.md#update)。空板或 Boot 损坏请走 [J6 首刷](CONTRIBUTING.md#j6)。
 
 ## 许可
 

@@ -1,45 +1,86 @@
 # 开发与贡献
 
-在 Linux x86-64 上使用 `./run.sh`。`-h` 可放在各级命令后，不装依赖、不接触设备。命令和构建模式可用唯一前缀，如 `./run.sh t o`、`./run.sh b d`（Debug）。`./run.sh test u` 有歧义，只列候选。选项须完整拼写。
+<a id="cli"></a>
+
+## Linux 脚本调用
+
+有串口读写权限即可单独使用 [run.sh](run.sh)。`cli` 自动选择 V2 的控制口，发送一条 [aicli 命令](docs/architecture.md#aicli-与-gpio)：
+
+```bash
+./run.sh cli info
+./run.sh cli stat 0
+./run.sh cli gpio get
+```
+
+多块 V2 在线时加 `--uid <序列号>`。成功时标准输出只有一行 `OK` 或 `OK …`；失败时原因写入标准错误，退出码非零。各级命令后加 `-h` 查看帮助。
 
 <a id="build"></a>
 
 ## 从源码构建
 
+固件开发使用 Linux x86-64 和 Python 3.10+。从仓库根目录执行：
+
 ```bash
 # Debian / Ubuntu
 sudo apt install python3-venv build-essential git curl unzip
-./run.sh test           # 本机 C + Python；不需要交叉工具链、SDK 或硬件
-./run.sh build          # Release，-Os
-./run.sh build debug    # -Og，保留帧指针，启用 J6 故障注入
+./run.sh test     # 离线回归，仅用本机 C 编译器和 Python
+./run.sh build    # 生成 build/release/ 下的 boot.bin 和 app.bin
 ```
 
-- Python 3.10+。首次执行按 [requirements.txt](requirements.txt) 建立项目虚拟环境。`test` 等价于 `test offline`，覆盖主机入口、镜像、YMODEM、aicli 和 DAP 边界。
-- 首次构建将 [GCC 10.2.0](https://github.com/RT-Thread/toolchains-ci/releases/tag/v1.4)（压缩包约 460 MB）、RT-Thread v5.2.2 所需目录和 HPM SDK 拉到 `packages/`，校验依据在 [prepare.py](tools/build/prepare.py)。不需要硬件仓、V1 源码或系统 SCons。
-- 复用本机依赖时，设 `RTT_ROOT` 为对应 RT-Thread 源码根目录，`CROSS_COMPILE` 为编译器前缀（如 `riscv64-unknown-elf-`，要求 GCC 10.2.0、`rv32imafc/ilp32f`、newlib-nano、nosys）。两个变量可独立设置，空值等同于未设置。
-- `build/<模式>/` 包含 `boot.bin`、带镜像头的 `app.bin`、ELF、MAP 和 `images.json`。清单含载入地址、入口、长度、构建 ID、SHA-256。`build -v` 显示编译命令。默认 `SOURCE_DATE_EPOCH=0`，版本看 `cli info`，不看 RT-Thread 横幅日期。
+开发命令按需将 [Python 依赖](requirements.txt) 装到 `.venv`。首次构建自动下载 [GCC 10.2.0](https://github.com/RT-Thread/toolchains-ci/releases/tag/v1.4)（压缩包约 460 MB）、RT-Thread v5.2.2 和 HPM SDK 到 `packages/`。
+
+<details>
+<summary>Debug 构建、产物与本机工具链</summary>
+
+- `./run.sh build` 默认构建 Release（`-Os`）。`./run.sh build debug` 使用 `-Og`，保留帧指针并启用 J6 故障注入。加 `-v` 查看编译命令。
+- `build/<模式>/` 中还有 ELF、MAP 和 `images.json`。清单列出载入地址、入口、长度、构建 ID 和 SHA-256。用 `./run.sh cli info` 查看板上 App 的构建 ID。
+- 复用本机依赖时，`RTT_ROOT` 指向 RT-Thread v5.2.2 源码根目录，`CROSS_COMPILE` 指定 GCC 10.2.0 的前缀（如 `riscv64-unknown-elf-`）。工具链需支持 `rv32imafc/ilp32f`、newlib-nano 和 nosys。见[依赖准备](tools/build/prepare.py)。
+
+</details>
+
+<a id="update"></a>
+
+## 通过 USB 更新 App
+
+板上已有 Boot 时，接上 USB-C，关闭控制口终端。空板或 Boot 损坏请走 [J6 首刷](#j6)。已有 `app.bin` 可直接在仓库根目录执行下列命令，替换为实际镜像路径：
+
+```bash
+sudo apt install python3-venv lrzsz    # Debian / Ubuntu
+./run.sh update build/release/app.bin
+```
+
+看到 `verified App` 即表示同一块板已运行指定版本，可以开始实板测试。多块板在线时，给 `update` 和下方测试加 `--uid <V2序列号>`。
+
+[USB 升级](docs/architecture.md#一条命令完成升级)只更新 App，单槽不保留旧版。**断刷后重跑同一条 `update`**。
 
 ## 按改动选择实板测试
 
-`./run.sh test -h` 列出全部用例。下表各项需要串口读写权限；接入多台 V2 时，用 `--uid` 指定其中一台。
-
-<a id="swd"></a>
+下表命令接在 `./run.sh` 后，直接测试板上正在运行的固件。用 `./run.sh test -h` 查看全部用例。
 
 | 命令 | 接线与影响 |
 | --- | --- |
-| `test usb` | 仅需 V2。检查接口、协商包长、BOS 和 WinUSB 描述符 |
-| `test dap` | [自供电单目标 SWD 接线](README.md#连接目标板)。只读 DPIDR；`--seconds N` 请求 8 MHz 持续读取，不访问 AP |
-| `test gpio` | **先断开负载**。逐脚驱动再释放；使用 `--paired` 时将 G0–G3（J4.1–4）分别接 G4–G7（J3.1–4） |
+| `test usb` | 仅接 V2，检查接口、协商包长、BOS 和 WinUSB 描述符 |
+| `test dap` | 按 [SWD 接法](README.md#连接目标板)连接一块自供电目标板，只读 DPIDR。加 `--seconds N` 请求 8 MHz，持续读取 N 秒 |
+| `test gpio` | **先断开负载**，确认 G0–G7 均为输入。逐脚驱动再释放；加 `--paired` 时将 G0–G3（J4.1–4）分别接 G4–G7（J3.1–4） |
 | `test uart --cross` | 普通 App、USB HS。J2.7 TX1 → J2.3 RX2、J2.1 TX2 → J2.9 RX1；默认满载 60 秒 |
-| `test upgrade <app.bin> --uid <V2序列号>` | **仅限专用样板，会故意断刷和擦写 App**。从 App 启动，结束时安装指定镜像；恢复用 `update` |
+| `test upgrade <app.bin> --uid <V2序列号>` | **仅限专用样板，会故意断刷和擦写 App**。从 App 启动，结束时安装指定镜像；中断后用 `update` 恢复 |
 
-`test usb`、`test dap` 和 `test uart --dap` 还需 libusb 和原始 USB 节点读写权限。`dialout` 不覆盖 DAP；可使用发行版的 [OpenOCD udev 规则](https://github.com/openocd-org/openocd/blob/master/contrib/60-openocd.rules)，重载规则并重新插拔设备。手动升级的端口切换和 YMODEM 时序见[升级协议](docs/architecture.md#一条命令完成升级)。
+<a id="swd"></a>
 
-没有交叉跳线时可测 UART **片内环回**。`loop=3` 不走外部 TX/RX，不能替代接线验收。测试完成或中断后均应刷回普通 App（`loop=0`）：
+`test usb`、`test dap` 和 `test uart --dap` 除串口权限外，还需 libusb 和原始 USB 节点读写权限。可使用发行版的 [OpenOCD udev 规则](https://github.com/openocd-org/openocd/blob/master/contrib/60-openocd.rules)，重载规则并重新插拔设备。
+
+### UART 片内环回
+
+没有交叉跳线时，可在 USB HS 下用环回 App（`loop=3`）验证固件收发通路。外部 TX/RX 接线用上表的 `--cross` 验证。
 
 ```bash
 ./run.sh build loop && ./run.sh update build/loop/app.bin
-./run.sh test uart       # 另接 SWD 目标后可加 --seconds 600 --dap
+./run.sh test uart    # 另接 SWD 目标后可加 --seconds 600 --dap
+```
+
+测试结束或中断后，刷回普通 App（`loop=0`）：
+
+```bash
 ./run.sh build && ./run.sh update build/release/app.bin
 ```
 
@@ -47,24 +88,20 @@ sudo apt install python3-venv build-essential git curl unzip
 
 ## J6 首刷与故障取证
 
-先按[五线接法](docs/validation.md#1-一次接线三条独立路径)连接 V1 与 V2，分别供电。需 `libusb`、`fuser`、V1 USB 和串口权限。这里的 `--uid` 选 **V1**。首次进 ISP 时自动下载先楫工具。先退出 `log`，不要并行占用台架。
+按[五线接法](docs/validation.md#1-一次接线三条独立路径)连接 V1 与 V2，分别供电。需 `libusb`、`fuser`、V1 USB 和串口权限。这里的 `--uid` 选 **V1**。首次进 ISP 时自动下载先楫工具。
 
-```bash
-./run.sh test rom    # 复位，临时配置 ILM 并回读 NOR，不擦写 Flash
-./run.sh dev --boot  # 空板、恢复或确认更换 Boot 时才用；允许写入两个分区
-./run.sh dev         # 日常：构建 Debug，只写 App，回读校验并等 READY
-./run.sh log         # 只监听 UART0，Ctrl+C 结束
-./run.sh test fault  # 要求板上匹配当前 Debug：10 次复位、5 类故障，不烧写
-```
+| 场景 | 命令 | 操作与结果 |
+| --- | --- | --- |
+| 检查台架与 Flash | `./run.sh test rom` | 复位进入 ROM ISP，检查 NOR 并回读数据，不擦写 Flash |
+| 空板首刷、恢复或更换 Boot | `./run.sh dev --boot` | 构建 Debug，允许写入 **Boot 和 App** |
+| 日常 J6 开发 | `./run.sh dev` | 构建 Debug，只写 App，回读校验并等 `READY`。板上 Boot 与本地镜像不一致时停止 |
+| 捕获日志和异常 | `./run.sh log` | 在复现前启动，监听 UART0；按 Ctrl+C 释放台架后再执行其他 J6 命令 |
+| 故障恢复测试 | `./run.sh test fault` | 需匹配当前 Debug 的 Boot 和 App。执行 10 次硬复位并注入 5 类故障，不烧写 |
 
-`dev` 会比对板上 Boot 和本地镜像，内容不一致时停止。更换工具链也可能改变构建 ID，只有显式指定 `--boot` 才允许写入 Boot。
-
-故障转储只经 UART0 发出，须事先启动 `log`。`./run.sh log <文件.uart>` 用 `build/symbols/<ID>/` 下的符号离线解码 `build/runs/` 中的记录。
-
-解码时若指定了 `CROSS_COMPILE`，只使用该前缀的 `addr2line`；否则先查项目工具链，再查 `PATH` 中的 `riscv64-unknown-elf-addr2line`。`log` 不下载交叉工具链。
+录制文件保存在 `build/runs/`。用 `./run.sh log <文件.uart>` 离线解码，符号取自 `build/symbols/<ID>/`。见[崩溃取证实测](docs/validation.md#3-无-jtag-的崩溃取证)。
 
 ## 提交改动
 
 每个 PR 聚焦一个问题，说明复现步骤和验证结果。[CI](.github/workflows/ci.yml) 运行离线测试并构建三种固件。实板测试请注明接线、镜像和 USB 速率。
 
-提交 [Issue](https://github.com/Huanfiy/ailink-sw-v2/issues/new/choose) 前请隐去 UID 和目标数据；不要上传原始转储或固件。安全问题请[私密报告](.github/SECURITY.md)。
+提交 [Issue](https://github.com/Huanfiy/ailink-sw-v2/issues/new/choose) 前请隐去 UID 和目标数据，不要上传原始转储或固件。安全问题请[私密报告](.github/SECURITY.md)。
