@@ -1,6 +1,6 @@
 # 开发台架与自动化验收
 
-已上板验证 M0–M3 和 M4 片内环回。GPIO 跨脚、两路 UART 外部交叉及仪器验收见末节。主机入口见 [README](../../README.md)，镜像和 USB 契约见[系统架构](architecture.md)。
+已上板验证 M0–M3 和 M4 双路 UART 片内环回、外部交叉。GPIO 跨脚及仪器验收见末节。主机入口见 [README](../../README.md)，镜像和 USB 契约见[系统架构](architecture.md)。
 
 ## 1. 一次接线，三条独立路径
 
@@ -20,13 +20,13 @@ PC ── USB ──────────────────────
 | GPIO bit1 / PB1 | 5 · RESETN | 输出低复位，切输入释放，由板载上拉恢复 |
 | GND | 2 · GND | 公共地 |
 
-**上电边界**：V1、V2 分别经 USB 供电。J6.1 方盘是 3V3 参考，不接；不在 V2 未供电时由 V1 驱动信号。J2.4 是**外部目标**复位，不是 J6.5。H7 仅接 SWCLK（J2.8）、SWDIO（J2.10）、地和可选 nRESET（J2.4），J2.2 / J2.6 两根电源脚均不接。先确认 H7 板载调试器未同时驱动 SWD。详见[硬件接口](../../../ailink-hw-v2/docs/design/hpm5301-pinout.md)。
+**上电边界**：V1、V2 分别经 USB 供电。J6.1 方盘是 3V3 参考，不接；不在 V2 未供电时由 V1 驱动信号。J2.4 是**外部目标**复位，不是 J6.5。H7 仅接 SWCLK（J2.8）、SWDIO（J2.10）、地和可选 nRESET（J2.4），J2.2 / J2.6 两根电源脚均不接。先确认 H7 板载调试器未同时驱动 SWD。完整引脚表见硬件仓 `ailink-hw-v2` 的 `docs/design/hpm5301-pinout.md`。
 
 ## 2. 自动开发闭环
 
 ### M0 实测：`./run.sh test rom`
 
-- [预检程序](../../tools/host/rom.py)按 V1 产品串、VID/PID、UID 和 USB 父设备绑定 EP0 与 `if00`，用[掩码命令](../../../ailink/tools/host/ailink-gpio.py)只操作 PB0/PB1。端口占用、两脚非输入、PWM 未停或空闲电平不对均中止；不会自行接管残留输出。复位时主动给 BOOT0 确定电平，不依赖刚从高电平释放时的下拉时序。
+- [预检程序](../../tools/host/rom.py)按 V1 产品串、VID/PID、UID 和 USB 父设备绑定 EP0 与 `if00`，用 GPIO 掩码只操作 PB0/PB1。端口占用、两脚非输入、PWM 未停或空闲电平不对均中止；不会自行接管残留输出。复位时主动给 BOOT0 确定电平，不依赖刚从高电平释放时的下拉时序。
 - [官方 Linux CLI v0.7.0](https://github.com/hpmicro/hpm_manufacturing_tool/releases/tag/v0.7.0) 指定 `-p /dev/ttyACM…`，默认 115200。连续 3 轮进出 ISP 成功：ROM `V1.2.0`，SoC Rev `V1.0.0`。`query-rte` 返回的是版本与 ISP 可见内存范围（ILM 128 KiB、DLM 96 KiB），**不是唯一料号**，也不能据此推断 App 全部可用 RAM。
 - 直接查询未配置的 XPI 返回 `1001009`。先向 ILM `0x200` 临时写入 [NOR 参数](../../board/layout.py)再 `config-memory`，实测 NOR `0x80000000`–`0x800fffff`，1 MiB，页 256 B、扇区 4 KiB、块 64 KiB；每轮从 `0x80000400` 两次读取 16 B 一致。退出复核 BOOT0=0、RESETN=1、两脚输入。未擦写 Flash，未访问 OTP。
 - **M1 写入前提**：核对目标板型、擦除范围、[镜像载入地址](../../tools/build/images.py)和分区，禁止整片擦除或写 OTP。此 ROM 对 `verify-checksum` 返回 `1002000`（不支持）；改用 `read-memory` 全量读回和本地镜像逐字节比较。M0 的短读不能替代写后校验。
@@ -54,7 +54,7 @@ V1 的 `if02` 留作可选低速对端。开发阶段从 J6 反复更新；**用
 - [ALD1 转储](../../board/fault.c)经 UART0 限时轮询输出：构建 ID、异常 CSR、原始寄存器、上下文和最多 512 B 栈，末尾 CRC32。异常 SP 不解引用；纯卡死只依据最后阶段和复位标志判断。没有主机监听就没有持久化副本。
 - [主机解码](../../tools/host/dump.py)核对帧、归档 ELF 和构建 ID，再用 RISC-V `addr2line` 解析 PC 和帧指针链。`build/runs/<轮次>/` 保留原始 `.uart`，验收时另存解码 `.txt`。Release 不保证完整调用链。
 
-**实测（Debug）**：`./run.sh test m1` 连续 10 次硬复位均匹配双 ID，随后从 J6 注入非法指令、RT 断言、坏 SP、栈底标记破坏和关中断卡死。前四项有转储，`SP=1` 仅收寄存器；卡死没有伪造转储。五项均收到 EWDG0 复位标志 `0x00010000`，约 2.1 秒重新 READY。故障注入仅编入 Debug。另用空 App 和单独构建的确认前卡死镜像，分别得到 `reject=header`、`reject=trial`，已验证 J6 只重刷 App 即可恢复。
+**实测（Debug）**：[故障回归](../../tools/tests/fault.py) `./run.sh test fault` 连续 10 次硬复位均匹配双 ID，随后从 J6 注入非法指令、RT 断言、坏 SP、栈底标记破坏和关中断卡死。前四项有转储，`SP=1` 仅收寄存器；卡死没有伪造转储。五项均收到 EWDG0 复位标志 `0x00010000`，约 2.1 秒重新 READY。故障注入仅编入 Debug。另用空 App 和单独构建的确认前卡死镜像，分别得到 `reject=header`、`reject=trial`，已验证 J6 只重刷 App 即可恢复。
 
 ## 4. 里程碑与通过条件
 
@@ -66,13 +66,13 @@ V1 的 `if02` 留作可选低速对端。开发阶段从 J6 反复更新；**用
 | M1 · 已通过 | 最小可诊断系统、异常与卡死恢复、J6 救砖，见第 2、3 节。M2 固件回归 10/10 次复位和 5 类 Debug 故障通过 |
 | M2 · 已上板 | Linux HS / FS、三 CDC + DAP 描述符、aicli、自动和手动 YMODEM、断刷后单线恢复通过。断电覆盖范围见下表 |
 | M3 · 已上板 | GPIO 本脚回读与释放；外接 H7 的只读探测、停核、SRAM 和寄存器恢复 |
-| M4 · 已内测 | 双路 HS 10 Mbaud 内环回与停读恢复。外部交叉不能用内环成绩代替 |
+| M4 · 已上板 | 双路 HS 10 Mbaud 内环回、普通固件外部交叉、闭口丢弃与停读恢复。位宽仍待仪器测量 |
 
 ### M2 实测：USB 升级与断刷恢复
 
 Linux 上 App 识别出 7 个接口，Boot 单 CDC 与 App 同 UID。默认两模式均为 HS（480 Mbit/s，bulk 512 B），分别用强制 FS 临时构建验证 App 命令和 Boot 上传（12 Mbit/s，bulk 64 B）。`aicli` 分包、多行、非法字符与超长输入符合协议。Debug / Release App 往返升级和直接用 `sb --ymodem -b -k` 发送均通过，最终以同 UID 的 `info` 为准，不以 `sb` 退出码判定。
 
-[自动错包测试](../../tools/host/m2.py)：`./run.sh test m2 build/debug/app.bin [--uid <V2序列号>]`。**仅用于专用样板，会擦写 App**；从 App 模式开始，结束时安装指定镜像。若中断，直接用 `./run.sh update <app.bin>` 恢复，不接管 J6。
+[自动错包测试](../../tools/tests/upgrade.py)：`./run.sh test upgrade build/debug/app.bin --uid <V2序列号>`。**仅用于专用样板，会擦写 App**；从 App 模式开始，结束时安装指定镜像。若中断，直接用 `./run.sh update <app.bin>` 恢复，不接管 J6。
 
 | 注入点 | 实板结果 |
 | --- | --- |
@@ -87,22 +87,23 @@ Linux 上 App 识别出 7 个接口，Boot 单 CDC 与 App 同 UID。默认两�
 
 ### M3 实测：`./run.sh test dap [--uid <V2序列号>]`
 
-- [验收工具](../../tools/host/dap.py)按 App 控制口的 USB 父设备和 UID 锁定同一块 V2，认领接口 6，不改复合设备配置。`DAP_Info` 验身份和包长；SWJ 线路复位不拉目标 nRESET。先读 `DPIDR`，再用 `TransferBlock` 读满一个 IN 包，最后通过调试 AP2 的 `0xe00e1000` 读芯片 ID。只配置 DP 电源请求、SELECT 与 AP TAR，不写 DRW；结束恢复原电源请求并断开 DAP。
+- [验收工具](../../tools/tests/dap.py)按 App 控制口的 USB 父设备和 UID 锁定同一块 V2，认领接口 6，不改复合设备配置。`DAP_Info` 验身份和包长；SWJ 线路复位不拉目标 nRESET。先读 `DPIDR`，再用 `TransferBlock` 读满一个 IN 包，最后通过调试 AP2 的 `0xe00e1000` 读芯片 ID。只配置 DP 电源请求、SELECT 与 AP TAR，不写 DRW；结束恢复原电源请求并断开 DAP。
 - Debug、Release、临时强制 FS 均通过。实板 `DPIDR=0x6ba02477`、`DBGMCU_IDCODE=0x20036450`（`DEV_ID=0x450`、`REV_ID=0x2003`，不足以唯一确定料号）。OpenOCD 0.12 的 `usb_bulk` 后端指定 V2 序列号和接口 6，仅建 `mem_ap` 访问 AP2，读数相同。**不加载 `target/stm32h7x.cfg` 做只读验收**：其 `examine-end` 会写调试及看门狗冻结寄存器。
 - HS 下请求 100、500 kHz 和 1、2、4、8 MHz，每档 1,016 次 DP ID 读取及一次芯片 ID 读取均匹配，同轮 240 次 `aicli` 查询通过。另测满包 OUT、截断和越界命令拒绝、`TransferAbort` 后重读、USB 总线复位后重连。Debug 和 Release 的 Boot ELF 均与 M2 对应归档逐字节一致，J6 回读匹配并跳过 Boot。
-- **专用 H7 深测**：加 `--halt-test --uid <V2序列号>` 才进入[临时写入测试](../../tools/host/h7.py)。实测 Cortex-M7 暂停、R0 变更/回读/恢复、`0x20001000` 起 256 B DTCM 的 16 轮写入/回读及原内容恢复，随后恢复运行，关闭内核调试。未写 Flash、选项字节或测试 nRESET。不能把意外掉电时的恢复当作保证。
+- **专用 H7 深测**：加 `--halt-test --uid <V2序列号>` 才进入[临时写入测试](../../tools/tests/h7.py)。实测 Cortex-M7 暂停、R0 变更/回读/恢复、`0x20001000` 起 256 B DTCM 的 16 轮写入/回读及原内容恢复，随后恢复运行，关闭内核调试。未写 Flash、选项字节或测试 nRESET。不能把意外掉电时的恢复当作保证。
 - **独立长测**：`--seconds 150`，请求 8 MHz，11,730,101 次 DP 读取和 721 次 AP2 ID 匹配。未量实际 SWCLK 波形和最高稳定频率。
 
 ### M3 实测：`./run.sh test gpio`
 
-[GPIO 脚本](../../tools/host/gpio.py)要求无外接负载且初始方向全输入。8 路逐脚高→低→高，本脚 DI 和 OE 匹配；错误脚号、数值、尾随参数、非法字符和超长输入被拒绝。另经临时测量固件把八路置为输出，关闭重开终端状态保留；拉低 J6 RESETN 后，在 App 初始化引脚前读到 `OE=00`，`fw update` 在复位前也读到 `OE=00`。这是输出使能与本脚采样的证据，不证明过孔、串阻和排针通路或漏电指标。
+[GPIO 脚本](../../tools/tests/gpio.py)要求无外接负载且初始方向全输入。8 路逐脚高→低→高，本脚 DI 和 OE 匹配；错误脚号、数值、尾随参数、非法字符和超长输入被拒绝。另经临时测量固件把八路置为输出，关闭重开终端状态保留；拉低 J6 RESETN 后，在 App 初始化引脚前读到 `OE=00`，`fw update` 在复位前也读到 `OE=00`。这是输出使能与本脚采样的证据，不证明过孔、串阻和排针通路或漏电指标。
 
 ### M4 实测：`./run.sh test uart`
 
-[主机脚本](../../tools/host/m4.py)按 V2 UID 绑定两路数据口与控制口。内环镜像与普通固件分目录，命令切换见 [README](../../README.md)。两路用不同种子逐字节比对，并核对每路 USB OUT、TX DMA、RX DMA、USB IN 四个计数的增量。正常阶段先验零错、零丢弃，再单独注入闭口和停读；`tx_hwm`、`rx_hwm` 是上电以来的峰值，独立测峰值应先复位。
+[主机脚本](../../tools/tests/uart.py)按 V2 UID 绑定两路数据口与控制口。内环镜像与普通固件分目录，命令切换见 [README](../../README.md)。两路用不同种子逐字节比对，并核对每路 USB OUT、TX DMA、RX DMA、USB IN 四个计数的增量。正常阶段先验零错、零丢弃，再单独注入闭口和停读；`tx_hwm`、`rx_hwm` 是上电以来的峰值，独立测峰值应先复位。
 
 - 两路均测 115200 7E2、921600 8O1、2 M 8N2、10 M 8N1，覆盖 1 / 7 / 63 / 64 / 65 / 511 / 512 / 513 / 1024 / 2048 B、整包 ZLP 和 DTR 拉低仍可通信。另测 CDC0 切到 8 M 时 CDC1 保持 10 M，单路活动灯引脚位图正确。
 - **HS 双路内环回**：60 秒基线后，另跑 `--seconds 600 --dap`。每路四项计数均为 600,000,000 B，主机计时均约 1.00 MB/s，零内容错误、丢弃、溢出和 UART / DMA / USB 错误。TX 峰值均为 16 槽，触发 NAK；RX 峰值分别 1,537 / 1,555 B（容量各 16 KiB）。同期完成 11,718 次 `stat`、39,605,077 次 DP 读取和 2,436 次 AP2 芯片 ID 校验。活动灯引脚均检测到有效电平，RGB DMA 未报错。
+- **HS 双路外部交叉**：J2.7 TX1 → J2.3 RX2、J2.1 TX2 → J2.9 RX1。普通 Release（`loop=0`）运行 `./run.sh test uart --cross` 60 秒，两向各 60,000,000 B 逐字节匹配，均约 1.002 MB/s，正常读取零丢弃、零溢出、零错误。另测闭口各丢弃 4,096 B 无回放，停读后两路均能恢复；这些预期丢弃不计入满载阶段。STATUS 灯目检正常。
 - **首次开口**：临时内环镜像在两个数据口从未打开时，各用 TX DMA 注入 1,024 B；两路均 `rx=drop=1024`、`in=0`，首次打开无旧字节，新数据正常。另试请求 11 Mbaud，两路都保留原实配 10 Mbaud 并增加 `cfg_err`，再切回 115200 通过。
 - 闭口用例在 115200 下预排 4 KiB，关口后由 UART 继续发出，待传输和撤回窗口结束再重开。外部交叉模式则先关闭接收口再从另一路发。停读用例注入 192 KiB，须看到暂停、超时撤回和丢弃计数增加，排空主机旧缓冲后不重开即可重新校验新数据。10 分钟长测后的单独注入实测：两路闭口各丢弃 4,096 B，重开无回放；停读各丢弃 184,796 / 184,677 B，均恢复。丢弃量随主机缓冲和调度变化，不是通过阈值。
 
@@ -131,19 +132,18 @@ OpenOCD 0.12.0、USB HS、`cmsis_dap_backend usb_bulk`、接口 6、按 UID 指�
 
 ### Windows 11 免装第三方驱动
 
-Linux `./run.sh test usb` 实读 BOS 33 B、MS OS 2.0 178 B，与独立构造的结构逐字节一致，含平台 UUID、长度、功能子集 6、`WINUSB` 及双 NUL 结尾的 `DeviceInterfaceGUIDs`。Windows 11 26100.1742（VirtualBox `Win11-Auto`，xHCI，NAT 断开）实测：
+Linux [描述符检查](../../tools/tests/usb.py) `./run.sh test usb` 实读 BOS 33 B、MS OS 2.0 178 B，与独立构造的结构逐字节一致，含平台 UUID、长度、功能子集 6、`WINUSB` 及双 NUL 结尾的 `DeviceInterfaceGUIDs`。Windows 11 26100.1742（VirtualBox xHCI 透传，离线）实测：
 
 | 接口 | 系统绑定及结果 |
 | --- | --- |
-| App `MI_00`、`MI_02`、`MI_04` | `usbser.inf`；本轮分别 COM5、COM3、COM4。数据口在内环 App 以 115200、1 Mbaud 分别校验 1–4096 B 多种包长，每口每档 6791 B；控制口 `info/stat/gpio get` 正常。按父设备 UID 和接口号定位，COM 编号非契约 |
+| App `MI_00`、`MI_02`、`MI_04` | 三路 COM 均由 `usbser.inf` 自动绑定。数据口在内环 App 以 115200、1 Mbaud 分别校验 1–4096 B 多种包长，每口每档 6791 B；控制口 `info/stat/gpio get` 正常。按父设备 UID 和接口号定位，COM 编号非契约 |
 | App `MI_06` | `winusb.inf`，接口 GUID `{CDB3B5AD-293B-4663-AA36-1AAE46463776}`。实际 `CreateFile`、`WinUsb_Initialize` 并经 EP03/83 读取 DAP 信息及 H7 `0x6ba02477`、`0x20036450`。复合父节点和四个子节点问题码均为 0 |
-| Boot `MI_00` | 控制台收到 `OK reboot=boot` 后，同 UID 不同 PID，单 COM6、`usbser.inf`、无设备问题。Windows 端收到 `C`，实际发 47 个 YMODEM-1K 数据包（47,156 B）及空结束块，重连核对 Release ID、`loop=0` 和 WinUSB 读 H7 |
+| Boot `MI_00` | 控制台收到 `OK reboot=boot` 后，同 UID 不同 PID，单 COM、`usbser.inf`、无设备问题。Windows 端收到 `C`，实际发 47 个 YMODEM-1K 数据包（47,156 B）及空结束块，重连核对 Release ID、`loop=0` 和 WinUSB 读 H7 |
 
-透传按 UID 对新 PID 重新附加，未安装永久过滤器。首次虚拟机 SATA DISCARD 卡住，恢复快照后只在临时来宾会话禁用 NTFS TRIM 完成复测。最后 PnP 安全移除、释放透传、`poweroff`、恢复 `ready-live`。Linux 重新通过描述符、`aicli` 和 DAP 检查。
+Boot / App 切换时 PID 改变，虚拟机需按同一 UID 重新附加设备。释放透传后，Linux 重新通过描述符、`aicli` 和 DAP 检查。
 
 ### 现场待验（普通 App，先确认 `stat` 为 `loop=0`）
 
 - GPIO：无其他负载，先全输入。G0↔G4、G1↔G5、G2↔G6、G3↔G7（J4.1–4 分别接 J3.1–4）。执行 `./run.sh test gpio --paired`；每对只允许一端输出，测高低后释放再换向。复位/升级高阻可用外部弱上拉或弱下拉与示波器补验。
-- 串口：先用 V1 B 路低速逐口核对丝印与 CDC 编号，断开 B 路再交叉连接 J2.7 TX1 → J2.3 RX2、J2.1 TX2 → J2.9 RX1。两路分别发送不同序列并并行接收，校验序号、内容和方向。V1 为 USB FS，不作为 10 Mbaud 性能对端。
-- HS 基线：`./run.sh test uart --cross`（60 秒），再 `./run.sh test uart --cross --seconds 600 --dap`。两路 10 Mbaud 8N1 每向净吞吐 ≥ 0.95 MB/s，正常读取时零错、零丢弃、零溢出。交叉互收不能证明绝对波特率，另用示波器或逻辑分析仪量 TX1/TX2 连发 `0x55` 的位宽（目标 100 ns）。
+- 串口：另接自供电 H7，运行 `./run.sh test uart --cross --seconds 600 --dap` 验证外部交叉与 SWD 长时并发。两路 10 Mbaud 8N1 每向净吞吐 ≥ 0.95 MB/s，正常读取时零错、零丢弃、零溢出。交叉互收不能证明绝对波特率，另用示波器或逻辑分析仪量 TX1/TX2 连发 `0x55` 的位宽（目标 100 ns）。
 - 指示灯：单路交叉发送时核对 TX1+RX2 / TX2+RX1，检查 D8 的颜色与 PA03 单线时序。SWD 另量 SWCLK；接入 J2.4 后再单独验 nRESET 拉低与释放。

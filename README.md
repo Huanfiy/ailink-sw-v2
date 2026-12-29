@@ -1,10 +1,12 @@
 # ailink-sw-v2
 
-`ailink v2.0`（HPM5301IEG1）的独立固件工程。延续 [ailink V1](../ailink/README.md) 的双路串口桥、SWD 探针和两级启动；新增第三路虚拟串口 `aicli`，把 GPIO、状态查询和升级入口收进终端。
+`ailink v2.0`（HPM5301IEG1）的独立固件工程。延续 ailink V1 的双路串口桥、SWD 探针和两级启动；新增第三路虚拟串口 `aicli`，把 GPIO、状态查询和升级入口收进终端。
 
-**已上板：双路 10 Mbaud 串口桥、8 路 GPIO、CMSIS-DAP v2、`aicli` 和单线升级。** Linux 已测双路 UART 片内环回、GPIO 本脚回读、H7 Flash 烧录与 GDB；Windows 11 已验证系统自带的三路 COM、WinUSB 探针和 Boot 单 COM 升级。跨脚接线、物理位宽和灯光仍需现场验收。
+**已上板：双路 10 Mbaud 串口桥、8 路 GPIO、CMSIS-DAP v2、`aicli` 和单线升级。** Linux 已测双路 UART 片内环回及外部交叉、GPIO 本脚回读、H7 Flash 烧录与 GDB；Windows 11 已验证系统自带的三路 COM、WinUSB 探针和 Boot 单 COM 升级。GPIO 跨脚、实际位宽和活动灯方向待验。
 
-[系统架构](docs/design/architecture.md) · [开发与验收](docs/design/bringup.md) · [硬件交接表](../ailink-hw-v2/docs/design/hpm5301-pinout.md) · [供电边界](../ailink-hw-v2/product.md)
+[系统架构](docs/design/architecture.md) · [接线、供电与验收](docs/design/bringup.md)
+
+当前 USB VID/PID 仅供样板验证，发布固件前须取得授权。
 
 ## 首版边界
 
@@ -20,7 +22,7 @@
 
 ## 一根 USB-C 线升级
 
-适用于已装 M2 Boot 的 V2。Linux 需 Python 3.10+（含 venv）、`lrzsz` 的 `sb` 和串口读写权限。关闭占用控制口的终端；拿到带镜像头的 `app.bin` 即可升级，不需要 V1、交叉工具链或 SDK。
+V2 须已安装支持 USB 升级的 Boot。Linux 需 Python 3.10+（含 venv）、`lrzsz` 的 `sb` 和串口读写权限。关闭占用控制口的终端；拿到带镜像头的 `app.bin` 即可升级，不需要 V1、交叉工具链或 SDK。
 
 ```bash
 ./run.sh update build/release/app.bin    # 可替换为收到的 app.bin 路径
@@ -29,6 +31,8 @@
 多台板加 `--uid <V2序列号>`。工具先校验镜像，再从 `aicli` 切换到 Boot 单 CDC，经 YMODEM-1K 发送，重连同一 UID 并核对 `info` 的构建 ID。看到 `verified App` 才算成功。**断刷后重跑同一条命令**，已在 Boot 则直接重传。单槽不保留旧版，不会改写 Boot 或自动转用 J6。
 
 手动操作：按 `/dev/serial/by-id/` 选 V2 的 `if04`，发送 `help`、`info`、`stat` 或 `fw update`（LF / CRLF）。收到 `OK reboot=boot` 后切到同 UID 的 **Boot `if00`**，用终端的二进制 YMODEM 发送单个 `app.bin`，完成后回到 App `if04` 查 `info`。不要把 App 的 `if00` 当成升级口。
+
+**断刷测试不是日常升级。** `./run.sh test upgrade <app.bin> --uid <V2序列号>` 会故意中断传输并擦写 App，仅限专用样板，见[升级验收](docs/design/bringup.md)。
 
 ## 端口与自测
 
@@ -59,14 +63,14 @@ stat 0            # CDC0 详细计数；另一路用 stat 1
 
 ## SWD 验收
 
-自供电 STM32H7 接 J2.8 SWCLK、J2.10 SWDIO 和 GND；J2.2 / J2.6 电源脚不接，勿并接另一只探针。Linux 需 `libusb`、V2 串口和原始 USB 节点读写权限，`dialout` 本身不覆盖 DAP。可选 [udev 模板](tools/host/70-ailink-v2.rules)需先替换 `V2_SERIAL`，仅对指定 V2 App 授权 `plugdev`，脚本不安装规则或提权。
+自供电 STM32H7 接 J2.8 SWCLK、J2.10 SWDIO 和 GND；J2.2 / J2.6 电源脚不接，勿并接另一只探针。Linux 需 `libusb`、V2 串口和原始 USB 节点读写权限，`dialout` 本身不覆盖 DAP。可选 [udev 模板](tools/host/70-ailink-v2.rules)需在本地副本中替换 `V2_SERIAL`，仅对指定 V2 App 授权 `plugdev`，脚本不安装规则或提权。
 
 ```bash
 ./run.sh test usb       # Linux 实读 BOS 与 MS OS 2.0，逐字节核对
 ./run.sh test dap       # 多台 V2 加 --uid <V2序列号>，不需要 V1
 ```
 
-[验收工具](tools/host/dap.py)默认只读 ID；`--seconds N` 叠加高频读取。**仅限专用测试板**：`./run.sh test dap --uid <V2序列号> --halt-test` 会短暂停核并改写 R0 和 DTCM，再回读、恢复和继续运行。不要在此时断电、拔线或让其他调试器接管。该脚本不会擦写 Flash；独立的 OpenOCD 烧录与 GDB 实测见[验收记录](docs/design/bringup.md)。nRESET 仍待接线。
+[验收工具](tools/tests/dap.py)默认只读 ID；`--seconds N` 叠加高频读取。**仅限专用测试板**：`./run.sh test dap --uid <V2序列号> --halt-test` 会短暂停核并改写 R0 和 DTCM，再回读、恢复和继续运行。不要在此时断电、拔线或让其他调试器接管。该脚本不会擦写 Flash；独立的 OpenOCD 烧录与 GDB 实测见[验收记录](docs/design/bringup.md)。nRESET 仍待接线。
 
 ## 构建
 
@@ -89,7 +93,7 @@ Linux x86-64，需 Python 3.10+（含 venv）、curl、unzip、GNU RV32 交叉�
 ./run.sh dev --boot    # 空板首刷 / Boot 变更：允许更新两个分区
 ./run.sh dev           # 日常构建 Debug、只更新 App、回读校验并等 READY
 ./run.sh log           # 只监听 UART0，自动保存并解码；Ctrl+C 退出
-./run.sh test m1       # 复位 10 次并注入 5 类故障，需板上已运行匹配的 Debug 镜像
+./run.sh test fault    # 复位 10 次并注入 5 类故障，需板上已运行匹配的 Debug 镜像
 ./run.sh log build/runs/<轮次>/illegal.uart   # 离线重放首个转储
 ```
 
@@ -110,7 +114,8 @@ common/                          镜像校验、USB 描述符与控制口；不�
 board/                           本板引脚、时钟、启动/陷阱入口、链接布局、HPM 外设适配
 packages/                        按版本获取的只读依赖
 tools/build/                     镜像封装、符号与内存报告
-tools/host/                      用户升级、开发台架控制、转储解码、硬件验收
+tools/host/                      USB 升级、J6 烧录与 ROM 预检、转储解码、udev 模板
+tools/tests/                     离线协议回归与实板验收，不参与固件构建
 docs/design/                     当前设计与台架验收依据
 ```
 
