@@ -57,7 +57,7 @@ App 与 Boot 分时占用同一个 USB 控制器。**CDC2 是升级命令入口�
 
 ## 2. USB 与双路数据面
 
-[描述符](../../common/descriptors.c)：App 为 IAD 复合设备 `1209:a152`，Boot 为单 CDC `1209:a153`（`if00`，bulk `01 / 81`，通知 `82`）。两者从芯片 UUID 影子寄存器读取同一序列号（128 bit，32 个十六进制字符）。**仅供本地样板**，发布前须取得 VID/PID 授权。按身份和接口选端口，不依赖 tty 序号。
+[描述符](../../common/descriptors.c)：App 为 IAD 复合设备 `1209:a152`，Boot 为单 CDC `1209:a153`（`if00`，bulk `01 / 81`，通知 `82`）。两者从芯片 UUID 影子寄存器读取同一序列号（128 bit，32 个大写十六进制字符）。**仅供本地样板**，发布前须取得 VID/PID 授权。按身份和接口选端口，不依赖 tty 序号。
 
 | App 接口 | 功能 | Bulk OUT / IN | 通知 IN | 板端 |
 | --- | --- | --- | --- | --- |
@@ -66,7 +66,7 @@ App 与 Boot 分时占用同一个 USB 控制器。**CDC2 是升级命令入口�
 | 4 / 5 | CDC2 | `06 / 86` | `87` | aicli，纯虚拟，不占 UART0 |
 | 6 | CMSIS-DAP v2 | `03 / 83` | — | PA27 / PA26 / PA10 → SWCLK / SWDIO / nRESET |
 
-端点地址为十六进制。含 EP0 共 8 IN / 5 OUT，低于 [HPM5301 的 16 IN / 16 OUT](https://hpm-sdk.readthedocs.io/zh-cn/latest/api_doc/HPM5300_2HPM5301_2hpm__soc__feature_8h.html)。HS / FS 描述符按实际速率选择，bulk 最大包分别 512 / 64 B。DAP 保留 `CMSIS-DAP` 接口名，MS OS 2.0 子集仅指向接口 6。Windows 11 已实测 `usbser` / `WinUSB` 自动绑定，见[验收记录](bringup.md)。
+端点地址为十六进制。含 EP0 共 8 IN / 5 OUT，低于 [HPM5301 的 16 IN / 16 OUT](https://hpm-sdk.readthedocs.io/zh-cn/latest/api_doc/HPM5300_2HPM5301_2hpm__soc__feature_8h.html)。HS / FS 描述符按实际速率选择，bulk 最大包分别 512 / 64 B。App 的 `iProduct` 为 `ailink V2 CMSIS-DAP CLI-if04`，让 OpenOCD 通用 udev 规则匹配设备并提示控制口位置。主机按 VID/PID、厂商、UID 和 `aicli` 接口识别 App，不依赖显示名；升级前通过 `info` 复核身份。Boot 保持 `ailink V2 Boot`。DAP 接口名含 `CMSIS-DAP`，MS OS 2.0 子集仅指向接口 6。Windows 11 已实测 `usbser` / `WinUSB` 自动绑定，见[验收记录](bringup.md)。
 
 [App 端点入口](../../applications/usb_app.c)仅在 App 链接时包装 `usbd_initialize`：在描述符注册后、开 USB 中断前挂额外端点，再把总线事件依次交给[控制口](../../common/control.c)、DAP 和串口桥。不让裸机 Boot 依赖应用服务。
 

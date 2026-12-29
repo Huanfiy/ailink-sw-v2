@@ -136,7 +136,7 @@ OpenOCD 0.12.0、USB HS、`cmsis_dap_backend usb_bulk`、接口 6、按 UID 指�
 
 ### Windows 11 免装第三方驱动
 
-Linux [描述符检查](../../tools/tests/usb.py) `./run.sh test usb` 实读 BOS 33 B、MS OS 2.0 178 B，与独立构造的结构逐字节一致，含平台 UUID、长度、功能子集 6、`WINUSB` 及双 NUL 结尾的 `DeviceInterfaceGUIDs`。Windows 11 26100.1742（VirtualBox xHCI 透传，离线）实测：
+Linux [描述符检查](../../tools/tests/usb.py) `./run.sh test usb` 核对 App 产品名、`if04=aicli`，并实读 BOS 33 B、MS OS 2.0 178 B，与独立构造的结构逐字节比对，含平台 UUID、长度、功能子集 6、`WINUSB` 及双 NUL 结尾的 `DeviceInterfaceGUIDs`。以下 Windows 11 26100.1742（VirtualBox xHCI 透传，离线）实测早于 App 产品名调整：
 
 | 接口 | 系统绑定及结果 |
 | --- | --- |

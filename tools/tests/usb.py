@@ -62,7 +62,11 @@ def check(uid):
         if (dev.bcdUSB != 0x0210 or types != [2, 10, 2, 10, 2, 10, 255] or
                 [ep.bEndpointAddress for ep in cfg[(6, 0)]] != [3, 0x83]):
             raise RuntimeError('unexpected composite interface layout')
-        print(f'{dev.serial_number}: BOS {len(bos)} B, MS OS 2.0 {len(ms)} B byte-exact; '
+        if (dev.product != 'ailink V2 CMSIS-DAP CLI-if04' or
+                usb.util.get_string(dev, cfg[(4, 0)].iInterface) != 'aicli'):
+            raise RuntimeError('unexpected iProduct or CLI interface name on if04')
+        print(f'{dev.serial_number}: {dev.product}, if04=aicli; '
+              f'BOS {len(bos)} B, MS OS 2.0 {len(ms)} B byte-exact; '
               '3 CDC + WinUSB MI_06, endpoints 03/83')
 
 

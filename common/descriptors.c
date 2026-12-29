@@ -5,7 +5,7 @@
 #include "descriptors.h"
 
 #ifdef __RTTHREAD__
-#define PRODUCT "ailink V2"
+#define PRODUCT "ailink V2 CMSIS-DAP CLI-if04"
 #define USB_VERSION USB_2_1
 #define CONFIG_SIZE (9 + 3 * CDC_ACM_DESCRIPTOR_LEN + 9 + 7 + 7)
 #define FUNCTIONS(mps) \

@@ -30,13 +30,13 @@ V2 须已安装支持 USB 升级的 Boot。Linux 需 Python 3.10+（含 venv）�
 
 多台板加 `--uid <V2序列号>`。工具先校验镜像，再从 `aicli` 切换到 Boot 单 CDC，经 YMODEM-1K 发送，重连同一 UID 并核对 `info` 的构建 ID。看到 `verified App` 才算成功。**断刷后重跑同一条命令**，已在 Boot 则直接重传。单槽不保留旧版，不会改写 Boot 或自动转用 J6。
 
-手动操作：按 `/dev/serial/by-id/` 选 V2 的 `if04`，发送 `help`、`info`、`stat` 或 `fw update`（LF / CRLF）。收到 `OK reboot=boot` 后切到同 UID 的 **Boot `if00`**，用终端的二进制 YMODEM 发送单个 `app.bin`，完成后回到 App `if04` 查 `info`。不要把 App 的 `if00` 当成升级口。
+手动操作：按 `/dev/serial/by-id/` 选同一 UID 下**以 `-if04` 结尾**的控制口，发送 `help`、`info`、`stat` 或 `fw update`（LF / CRLF）。收到 `OK reboot=boot` 后切到同 UID 的 **Boot `if00`**，用终端的二进制 YMODEM 发送单个 `app.bin`，完成后回到 App `if04` 查 `info`。不要把 App 的 `if00` 当成升级口。
 
 **断刷测试不是日常升级。** `./run.sh test upgrade <app.bin> --uid <V2序列号>` 会故意中断传输并擦写 App，仅限专用样板，见[升级验收](docs/design/bringup.md)。
 
 ## 端口与自测
 
-按 V2 的 USB 序列号和接口选择，不依赖 tty 编号。`if00` → TX1/RX1，`if02` → TX2/RX2，`if04` → `aicli`。控制台命令：
+App 的 USB 产品名是 `ailink V2 CMSIS-DAP CLI-if04`。`CLI-if04` 提示控制口位置，**三个串口的 by-id 名称中都会出现它**。按序列号和接口号选择，确认 `if04` 的接口名为 `aicli` 后再发送 `help`，不要向 `if00`（TX1/RX1）或 `if02`（TX2/RX2）试发命令。
 
 ```text
 gpio get          # dir=0x.. level=0x..，bit 0–7 对应 G0–G7；dir=1 是输出
@@ -63,10 +63,12 @@ stat 0            # CDC0 详细计数；另一路用 stat 1
 
 ## SWD 验收
 
-自供电 STM32H7 接 J2.8 SWCLK、J2.10 SWDIO 和 GND；J2.2 / J2.6 电源脚不接，勿并接另一只探针。Linux 需 `libusb`、V2 串口和原始 USB 节点读写权限，`dialout` 本身不覆盖 DAP。可选 [udev 模板](tools/host/70-ailink-v2.rules)需在本地副本中替换 `V2_SERIAL`，仅对指定 V2 App 授权 `plugdev`，脚本不安装规则或提权。
+自供电的单目标 SWD 板接 J2.8 SWCLK、J2.10 SWDIO 和 GND；J2.2 / J2.6 电源脚不接，勿并接另一只探针。
+
+Linux 需 `libusb`、V2 串口和原始 USB 节点读写权限，`dialout` 本身不覆盖 DAP。优先使用发行版的 [OpenOCD udev 规则](https://github.com/openocd-org/openocd/blob/master/contrib/60-openocd.rules)：`*CMSIS-DAP*` 按产品名匹配，通过 `uaccess` 或 `plugdev` 授权，不限单板序列号。若系统缺少该规则，安装后重载规则并重新插拔设备。仅用串口或升级无需原始 USB 权限。
 
 ```bash
-./run.sh test usb       # Linux 实读 BOS 与 MS OS 2.0，逐字节核对
+./run.sh test usb       # 产品名、if04、BOS 与 MS OS 2.0 描述符，无需 SWD 目标
 ./run.sh test dap       # 多台 V2 加 --uid <V2序列号>，不需要 V1
 ```
 
@@ -114,7 +116,7 @@ common/                          镜像校验、USB 描述符与控制口；不�
 board/                           本板引脚、时钟、启动/陷阱入口、链接布局、HPM 外设适配
 packages/                        按版本获取的只读依赖
 tools/build/                     镜像封装、符号与内存报告
-tools/host/                      USB 升级、J6 烧录与 ROM 预检、转储解码、udev 模板
+tools/host/                      USB 升级、J6 烧录与 ROM 预检、转储解码
 tools/tests/                     离线协议回归与实板验收，不参与固件构建
 docs/design/                     当前设计与台架验收依据
 ```

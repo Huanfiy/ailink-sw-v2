@@ -37,10 +37,13 @@ def validate(data):
 def select(uid=None, mode=None, timeout=0):
     deadline = time.monotonic() + timeout
     while True:
+        # App iProduct is a discovery hint, not a stable key across upgrades.
+        # Confirm the board and UID via info() before rebooting. Boot has no CLI.
         found = [p for p in comports() if p.vid == VID and p.manufacturer == 'ailink' and
-                 (p.pid, p.product, p.interface) in ((APP, 'ailink V2', 'aicli'),
-                                                     (BOOT, 'ailink V2 Boot', 'YMODEM')) and
-                 p.serial_number and (not uid or p.serial_number == uid) and
+                 ((p.pid == APP and p.interface == 'aicli') or
+                  (p.pid, p.product, p.interface) == (BOOT, 'ailink V2 Boot', 'YMODEM')) and
+                 re.fullmatch(r'[0-9A-F]{32}', p.serial_number or '') and
+                 (uid is None or p.serial_number == uid) and
                  (not mode or p.pid == mode)]
         if len(found) > 1:
             raise RuntimeError('select one V2 with --uid: ' + ', '.join(p.serial_number for p in found))
