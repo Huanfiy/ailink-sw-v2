@@ -1,35 +1,12 @@
 """Read the actual V2 App descriptors on Linux, without changing the USB configuration."""
 
 import argparse
-from contextlib import contextmanager
-import os
-from pathlib import Path
 import struct
 from uuid import UUID
 
-import usb.core
 import usb.util
 
-from tools.host import update
-
-
-@contextmanager
-def device(uid):
-    port = update.select(uid, update.APP)
-    parent = (Path('/sys/class/tty') / Path(port.device).name / 'device').resolve().parent
-    bus, address = (int((parent / key).read_text()) for key in ('busnum', 'devnum'))
-    node = f'/dev/bus/usb/{bus:03d}/{address:03d}'
-    if not os.access(node, os.R_OK | os.W_OK):
-        raise PermissionError(f'need raw USB read/write access: {node} (V2 {port.serial_number})')
-    dev = usb.core.find(idVendor=update.VID, idProduct=update.APP, bus=bus, address=address)
-    if dev is None:
-        raise RuntimeError('V2 disappeared')
-    try:
-        if dev.serial_number != port.serial_number:
-            raise RuntimeError('V2 serial number mismatch')
-        yield dev
-    finally:
-        usb.util.dispose_resources(dev)
+from tools.host.device import raw_usb
 
 
 def windows_descriptors():
@@ -48,7 +25,7 @@ def windows_descriptors():
 
 
 def check(uid):
-    with device(uid) as dev:
+    with raw_usb(uid) as dev:
         bos, ms = windows_descriptors()
         for label, request, expected in [('BOS header', (0x80, 6, 0x0f00, 0), bos[:5]),
                                          ('BOS', (0x80, 6, 0x0f00, 0), bos),

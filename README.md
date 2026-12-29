@@ -72,7 +72,7 @@ Linux 需 `libusb`、V2 串口和原始 USB 节点读写权限，`dialout` 本�
 ./run.sh test dap       # 多台 V2 加 --uid <V2序列号>，不需要 V1
 ```
 
-[探针验收](tools/tests/dap.py)检查 CMSIS-DAP 能力和包队列，以首次读取的 DPIDR 为基准校验后续块读，不访问 AP、停核或改写目标内存。`--seconds N` 请求 8 MHz 持续读取。需要 `TARGETSEL` 选核的多点 SWD 和芯片专用调试请用 OpenOCD 等工具。H7 烧录与 GDB 实测见[验收记录](docs/design/bringup.md)。
+[探针验收](tests/hil/dap.py)检查 CMSIS-DAP 能力和包队列，以首次读取的 DPIDR 为基准校验后续块读，不访问 AP、停核或改写目标内存。`--seconds N` 请求 8 MHz 持续读取。需要 `TARGETSEL` 选核的多点 SWD 和芯片专用调试请用 OpenOCD 等工具。H7 烧录与 GDB 实测见[验收记录](docs/design/bringup.md)。
 
 ## 构建
 
@@ -116,8 +116,9 @@ common/                          镜像校验、USB 描述符与控制口；不�
 board/                           本板引脚、时钟、启动/陷阱入口、链接布局、HPM 外设适配
 packages/                        按版本获取的只读依赖
 tools/build/                     镜像封装、符号与内存报告
-tools/host/                      USB 升级、J6 烧录与 ROM 预检、转储解码
-tools/tests/                     离线协议回归与实板验收，不参与固件构建
+tools/host/                      设备发现、USB 升级、J6 烧录与 ROM 预检、转储解码
+tests/offline/                   主机 C + Python 离线回归，无需接板
+tests/hil/                       实板验收，按测试项接 V2、V1 台架或 SWD 目标
 docs/design/                     当前设计与台架验收依据
 ```
 

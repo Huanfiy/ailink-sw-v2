@@ -3,9 +3,7 @@
 import argparse
 import re
 
-import serial
-
-from tools.host import update
+from tools.host import device
 
 
 def command(port, text, expected=b'OK'):
@@ -24,9 +22,9 @@ def state(port, direction, mask=0, high=False):
 
 
 def check(uid, paired):
-    target = update.select(uid, update.APP)
-    with serial.Serial(target.device, 115200, timeout=1, write_timeout=1, exclusive=True) as port:
-        print(target.serial_number, update.info(port, target.serial_number))
+    target = device.select(uid, device.APP)
+    with device.console(target) as (port, build):
+        print(target.serial_number, build)
         state(port, 0)
         for i in range(8):
             mask = 1 << i

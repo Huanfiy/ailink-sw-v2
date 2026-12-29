@@ -29,13 +29,14 @@ class Protocol(unittest.TestCase):
     def test_firmware(self):
         definitions = dict(APP_BASE=layout.APP_BASE, APP_SIZE=layout.APP_SIZE, APP_MAGIC=layout.APP_MAGIC,
                            BOARD_ID=layout.BOARD_ID, APP_HEADER_SIZE=layout.PAGE_SIZE)
+        suite = Path(__file__).parent
         with TemporaryDirectory() as tmp:
             exe = Path(tmp, 'protocol')
             subprocess.run(['cc', '-std=gnu11', '-O2', '-Wall', '-Wextra', '-Werror',
-                            '-ffunction-sections', '-Wl,--gc-sections', '-Itools/tests', '-Iapplications',
+                            '-ffunction-sections', '-Wl,--gc-sections', f'-I{suite}', '-Iapplications',
                             '-Iapplications/dap/reference', '-Iboard/dap', '-Icommon', '-Iboard',
                             *(f'-D{k}={v}' for k, v in definitions.items()),
-                            'tools/tests/protocol.c', 'common/image.c', '-o', exe], check=True)
+                            suite / 'protocol.c', 'common/image.c', '-o', exe], check=True)
             subprocess.run([exe], input=self.image, check=True)
 
 

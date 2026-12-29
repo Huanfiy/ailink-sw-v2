@@ -43,7 +43,7 @@ App 与 Boot 分时占用同一个 USB 控制器。**CDC2 是升级命令入口�
 
 ### 一条命令完成升级
 
-1. [主机工具](../../tools/host/update.py)先校验本地 `app.bin`。按设备身份和 UID 选择唯一 V2；已在 Boot 模式则直接进入第 3 步。多板不取第一块，重枚举不改选别的设备。
+1. [升级工具](../../tools/host/update.py)先校验本地 `app.bin`，再由[设备发现](../../tools/host/device.py)按身份和 UID 选择唯一 V2。已在 Boot 模式则直接进入第 3 步；多板不取第一块，重枚举不改选别的设备。
 2. App 的 CDC2 接收 `fw update`，返回 `OK reboot=boot`，等应答发送完成后置标志并复位。升级期间两路桥、GPIO 输出和 SWD 均停止，目标信号回到高阻；J2 供电开关由硬件控制，不随命令关断。
 3. 主机关闭旧 tty，按**同一 UID + Boot PID** 等待单 CDC（`if00`）出现。Boot 周期发送 `C` 请求 CRC 模式，端口上只跑单文件 YMODEM-1K，不混入日志、提示符或行尾转换。手动升级时在新串口用终端的 YMODEM 发送功能选择同一文件。
 4. Boot 收完、回读校验并提交镜像，完成协议收尾后复位。主机重找同一 UID 的 App CDC2，查询 `info`，核对板型和构建 ID 才报成功。传输结束不等于新版已运行。
@@ -66,7 +66,9 @@ App 与 Boot 分时占用同一个 USB 控制器。**CDC2 是升级命令入口�
 | 4 / 5 | CDC2 | `06 / 86` | `87` | aicli，纯虚拟，不占 UART0 |
 | 6 | CMSIS-DAP v2 | `03 / 83` | — | PA27 / PA26 / PA10 → SWCLK / SWDIO / nRESET |
 
-端点地址为十六进制。含 EP0 共 8 IN / 5 OUT，低于 [HPM5301 的 16 IN / 16 OUT](https://hpm-sdk.readthedocs.io/zh-cn/latest/api_doc/HPM5300_2HPM5301_2hpm__soc__feature_8h.html)。HS / FS 描述符按实际速率选择，bulk 最大包分别 512 / 64 B。App 的 `iProduct` 为 `ailink V2 CMSIS-DAP CLI-if04`，让 OpenOCD 通用 udev 规则匹配设备并提示控制口位置。主机按 VID/PID、厂商、UID 和 `aicli` 接口识别 App，不依赖显示名；升级前通过 `info` 复核身份。Boot 保持 `ailink V2 Boot`。DAP 接口名含 `CMSIS-DAP`，MS OS 2.0 子集仅指向接口 6。Windows 11 已实测 `usbser` / `WinUSB` 自动绑定，见[验收记录](bringup.md)。
+端点地址为十六进制。含 EP0 共 8 IN / 5 OUT，低于 [HPM5301 的 16 IN / 16 OUT](https://hpm-sdk.readthedocs.io/zh-cn/latest/api_doc/HPM5300_2HPM5301_2hpm__soc__feature_8h.html)。Boot 和 App 按协商速率选择描述符，控制口、串口桥与 DAP 按实际 bulk 最大包长（HS 512 B / FS 64 B）工作，不单设 FS 数据通路。
+
+App 的 `iProduct` 为 `ailink V2 CMSIS-DAP CLI-if04`，用于匹配 OpenOCD 通用 udev 规则并提示控制口。主机按 VID/PID、厂商、UID 和 `aicli` 接口识别 App，不依赖显示名。业务串口和原始 USB 设备均绑定到控制口所在的 USB 父设备。Boot 保持 `ailink V2 Boot`。DAP 接口名含 `CMSIS-DAP`，MS OS 2.0 子集仅指向接口 6。Windows 11 已实测 `usbser` / `WinUSB` 自动绑定，见[验收记录](bringup.md)。
 
 [App 端点入口](../../applications/usb_app.c)仅在 App 链接时包装 `usbd_initialize`：在描述符注册后、开 USB 中断前挂额外端点，再把总线事件依次交给[控制口](../../common/control.c)、DAP 和串口桥。不让裸机 Boot 依赖应用服务。
 

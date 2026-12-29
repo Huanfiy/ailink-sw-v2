@@ -8,15 +8,12 @@ import shutil
 import struct
 import subprocess
 import tempfile
-import time
 import zlib
 
 import serial
-from serial.tools.list_ports import comports
 
 from board import layout
-
-VID, APP, BOOT = 0x1209, 0xA152, 0xA153
+from tools.host import device
 
 
 def validate(data):
@@ -34,46 +31,15 @@ def validate(data):
     return ident.decode('ascii')
 
 
-def select(uid=None, mode=None, timeout=0):
-    deadline = time.monotonic() + timeout
-    while True:
-        # App iProduct is a discovery hint, not a stable key across upgrades.
-        # Confirm the board and UID via info() before rebooting. Boot has no CLI.
-        found = [p for p in comports() if p.vid == VID and p.manufacturer == 'ailink' and
-                 ((p.pid == APP and p.interface == 'aicli') or
-                  (p.pid, p.product, p.interface) == (BOOT, 'ailink V2 Boot', 'YMODEM')) and
-                 re.fullmatch(r'[0-9A-F]{32}', p.serial_number or '') and
-                 (uid is None or p.serial_number == uid) and
-                 (not mode or p.pid == mode)]
-        if len(found) > 1:
-            raise RuntimeError('select one V2 with --uid: ' + ', '.join(p.serial_number for p in found))
-        # sysfs exposes the new tty before udev applies the dialout permissions.
-        if found and os.access(found[0].device, os.R_OK | os.W_OK):
-            return found[0]
-        if time.monotonic() >= deadline:
-            if found:
-                raise PermissionError(f'no read/write access to {found[0].device}; check dialout')
-            raise RuntimeError(f'V2 {uid or ""} not found in expected mode')
-        time.sleep(0.1)
-
-
-def info(port, uid):
-    port.write(b'info\n')
-    line = port.readline().strip().decode('ascii')
-    if not line.startswith('OK board=ailink-v2 uid=' + uid + ' build='):
-        raise RuntimeError(f'unexpected aicli identity: {line!r}')
-    return line.split('build=')[1]
-
-
-def enter_boot(device):
-    uid = device.serial_number
-    if device.pid == APP:
-        with serial.Serial(device.device, 115200, timeout=2, exclusive=True) as port:
-            print(f'{uid}: App {info(port, uid)} → Boot', flush=True)
+def enter_boot(target):
+    uid = target.serial_number
+    if target.pid == device.APP:
+        with device.console(target) as (port, build):
+            print(f'{uid}: App {build} → Boot', flush=True)
             port.write(b'fw update\n')
             if port.readline().strip() != b'OK reboot=boot':
                 raise RuntimeError('aicli did not acknowledge fw update')
-    return select(uid, BOOT, 8)
+    return device.select(uid, device.BOOT, timeout=8)
 
 
 def update(data, uid=None):
@@ -81,7 +47,7 @@ def update(data, uid=None):
     sender = shutil.which('sb')
     if not sender:
         raise RuntimeError('install lrzsz (sb) before updating')
-    boot = enter_boot(select(uid))
+    boot = enter_boot(device.select(uid))
     uid = boot.serial_number
     print(f'{uid}: YMODEM-1K {len(data)} bytes → {expected}', flush=True)
     # Transfer exactly the bytes that passed validation, not a mutable build path.
@@ -93,9 +59,8 @@ def update(data, uid=None):
         os.set_blocking(port.fileno(), True)
         subprocess.run([sender, '--ymodem', '-b', '-k', '-q', image], stdin=port.fileno(),
                        stdout=port.fileno(), timeout=180, check=True)
-    app = select(uid, APP, 10)
-    with serial.Serial(app.device, 115200, timeout=2, exclusive=True) as port:
-        actual = info(port, uid)
+    app = device.select(uid, device.APP, timeout=10)
+    with device.console(app) as (_, actual):
         if actual != expected:
             raise RuntimeError(f'expected {expected}, got {actual}')
     print(f'{uid}: verified App {actual}')

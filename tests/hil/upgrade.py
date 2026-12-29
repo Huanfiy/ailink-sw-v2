@@ -11,7 +11,7 @@ import zlib
 import serial
 
 from board import layout
-from tools.host import update
+from tools.host import device, update
 
 ACK, NAK, CANCEL, EOT = b'\x06', b'\x15', b'\x18\x18', b'\x04'
 
@@ -82,7 +82,7 @@ def main():
     update.validate(data)
     if len(data) <= 1024 or not shutil.which('sb'):
         raise RuntimeError('need lrzsz and a multi-block V2 image')
-    boot = update.enter_boot(update.select(args.uid, update.APP))
+    boot = update.enter_boot(device.select(args.uid, device.APP))
     with serial.Serial(boot.device, 115200, timeout=3, write_timeout=3, exclusive=True) as port:
         bad_header(port, data)
         incomplete(port, data)

@@ -8,9 +8,8 @@ import threading
 import time
 
 import serial
-from serial.tools.list_ports import comports
 
-from tools.host import update
+from tools.host import device
 
 RATE = 10_000_000
 ERRORS = ('overflow', 'overrun', 'parity', 'framing', 'break', 'dma_err', 'usb_err', 'cfg_err')
@@ -109,7 +108,7 @@ def load(cli, streams, cross, seconds, dap_uid):
         return time.monotonic()
 
     def monitor_dap():
-        from tools.tests import dap
+        from . import dap
         dap.check(dap_uid, seconds, stop=stop)
 
     polls = 0
@@ -216,20 +215,15 @@ def main():
     args = parser.parse_args()
     if args.seconds < 1:
         parser.error('--seconds must be positive')
-    ctrl = update.select(args.uid, update.APP)
+    ctrl = device.select(args.uid, device.APP)
     uid = ctrl.serial_number
-    paths = {p.interface: p.device for p in comports() if p.serial_number == uid and
-             p.vid == update.VID and p.pid == update.APP}
-    with ExitStack() as stack:
-        def open_port(path):
-            return stack.enter_context(serial.Serial(path, 115200, timeout=2, write_timeout=3, exclusive=True))
-        cli = open_port(ctrl.device)
-        build = update.info(cli, uid)
+    with device.console(ctrl) as (cli, build), ExitStack() as stack:
         summary = stat(cli)
         if summary['usb'] != 'HS' or summary['loop'] != (0 if args.cross else 3):
             raise RuntimeError(f'need HS and matching loop/cross firmware before driving UARTs: {summary}')
         print(f'{uid}: App {build}, {"external cross" if args.cross else "internal loop"}', flush=True)
-        streams = [open_port(paths[name]) for name in ('UART1', 'UART2')]
+        streams = [stack.enter_context(serial.Serial(path, 115200, timeout=2, write_timeout=3, exclusive=True))
+                   for path in device.uart_ports(ctrl)]
         packets(cli, streams, args.cross)
         load(cli, streams, args.cross, args.seconds, uid if args.dap else None)
         gating(cli, streams, args.cross)

@@ -6,7 +6,7 @@ import time
 
 import usb.util
 
-from tools.tests.usb import device
+from tools.host.device import raw_usb
 
 
 class Probe:
@@ -84,7 +84,7 @@ class Probe:
 
 
 def check(uid, seconds=0, stop=None):
-    with device(uid) as dev:
+    with raw_usb(uid) as dev:
         Probe(dev).check(dev.serial_number, seconds, stop)
 
 

@@ -56,7 +56,7 @@ V1 的 `if02` 留作可选低速对端。开发阶段从 J6 反复更新；**用
 
 Debug 专用 J6 注入命令为 `!fault <字符>\n`，选择符 `i/a/s/o/h` 对应下列五类故障。只在 UART0 轮询，不经 USB 控制口或业务串口。解码验收要求故障 PC 和调用者均能解析到源码，不绑定具体文件路径。
 
-**实测（Debug）**：[故障回归](../../tools/tests/fault.py) `./run.sh test fault` 连续 10 次硬复位均匹配双 ID，随后从 J6 注入非法指令、RT 断言、坏 SP、栈底标记破坏和关中断卡死。前四项有转储，`SP=1` 仅收寄存器；卡死没有伪造转储。五项均收到 EWDG0 复位标志 `0x00010000`，约 2.1 秒重新 READY。故障注入仅编入 Debug。另用空 App 和单独构建的确认前卡死镜像，分别得到 `reject=header`、`reject=trial`，已验证 J6 只重刷 App 即可恢复。
+**实测（Debug）**：[故障回归](../../tests/hil/fault.py) `./run.sh test fault` 连续 10 次硬复位均匹配双 ID，随后从 J6 注入非法指令、RT 断言、坏 SP、栈底标记破坏和关中断卡死。前四项有转储，`SP=1` 仅收寄存器；卡死没有伪造转储。五项均收到 EWDG0 复位标志 `0x00010000`，约 2.1 秒重新 READY。故障注入仅编入 Debug。另用空 App 和单独构建的确认前卡死镜像，分别得到 `reject=header`、`reject=trial`，已验证 J6 只重刷 App 即可恢复。
 
 ## 4. 里程碑与通过条件
 
@@ -74,7 +74,7 @@ Debug 专用 J6 注入命令为 `!fault <字符>\n`，选择符 `i/a/s/o/h` 对�
 
 Linux 上 App 识别出 7 个接口，Boot 单 CDC 与 App 同 UID。默认两模式均为 HS（480 Mbit/s，bulk 512 B），分别用强制 FS 临时构建验证 App 命令和 Boot 上传（12 Mbit/s，bulk 64 B）。`aicli` 分包、多行、非法字符与超长输入符合协议。Debug / Release App 往返升级和直接用 `sb --ymodem -b -k` 发送均通过，最终以同 UID 的 `info` 为准，不以 `sb` 退出码判定。
 
-[自动错包测试](../../tools/tests/upgrade.py)：`./run.sh test upgrade build/debug/app.bin --uid <V2序列号>`。**仅用于专用样板，会擦写 App**；从 App 模式开始，结束时安装指定镜像。若中断，直接用 `./run.sh update <app.bin>` 恢复，不接管 J6。
+[自动错包测试](../../tests/hil/upgrade.py)：`./run.sh test upgrade build/debug/app.bin --uid <V2序列号>`。**仅用于专用样板，会擦写 App**；从 App 模式开始，结束时安装指定镜像。若中断，直接用 `./run.sh update <app.bin>` 恢复，不接管 J6。
 
 | 注入点 | 实板结果 |
 | --- | --- |
@@ -89,7 +89,7 @@ Linux 上 App 识别出 7 个接口，Boot 单 CDC 与 App 同 UID。默认两�
 
 ### M3 探针验收：`./run.sh test dap [--uid <V2序列号>]`
 
-[验收工具](../../tools/tests/dap.py)按 USB 父设备和 UID 认领 V2 的接口 6，不改复合设备配置。接入自供电的单目标 SWD 板，`DAP_Info` 验身份、包长和队列深度。SWJ 线路复位不拉目标 nRESET。以 `DAP_Transfer` 实读的 DPIDR 为基准，用 `TransferBlock` 按序核对满包和短包；`--seconds N` 持续压测。无需目标型号白名单，不访问 AP。
+[验收工具](../../tests/hil/dap.py)按 USB 父设备和 UID 认领 V2 的接口 6，不改复合设备配置。接入自供电的单目标 SWD 板，`DAP_Info` 验身份、包长和队列深度。SWJ 线路复位不拉目标 nRESET。以 `DAP_Transfer` 实读的 DPIDR 为基准，用 `TransferBlock` 按序核对满包和短包；`--seconds N` 持续压测。无需目标型号白名单，不访问 AP。
 
 以下为 STM32H7 专用台架历史实测，芯片 ID、内存和停核测试不属于通用探针命令：
 
@@ -99,11 +99,11 @@ Linux 上 App 识别出 7 个接口，Boot 单 CDC 与 App 同 UID。默认两�
 
 ### M3 实测：`./run.sh test gpio`
 
-[GPIO 脚本](../../tools/tests/gpio.py)要求无外接负载且初始方向全输入。8 路逐脚高→低→高，本脚 DI 和 OE 匹配；错误脚号、数值、尾随参数、非法字符和超长输入被拒绝。另经临时测量固件把八路置为输出，关闭重开终端状态保留；拉低 J6 RESETN 后，在 App 初始化引脚前读到 `OE=00`，`fw update` 在复位前也读到 `OE=00`。这是输出使能与本脚采样的证据，不证明过孔、串阻和排针通路或漏电指标。
+[GPIO 脚本](../../tests/hil/gpio.py)要求无外接负载且初始方向全输入。8 路逐脚高→低→高，本脚 DI 和 OE 匹配；错误脚号、数值、尾随参数、非法字符和超长输入被拒绝。另经临时测量固件把八路置为输出，关闭重开终端状态保留；拉低 J6 RESETN 后，在 App 初始化引脚前读到 `OE=00`，`fw update` 在复位前也读到 `OE=00`。这是输出使能与本脚采样的证据，不证明过孔、串阻和排针通路或漏电指标。
 
 ### M4 实测：`./run.sh test uart`
 
-[主机脚本](../../tools/tests/uart.py)按 V2 UID 绑定两路数据口与控制口。内环镜像与普通固件分目录，命令切换见 [README](../../README.md)。两路用不同种子逐字节比对，并核对每路 USB OUT、TX DMA、RX DMA、USB IN 四个计数的增量。正常阶段先验零错、零丢弃，再单独注入闭口和停读；`tx_hwm`、`rx_hwm` 是上电以来的峰值，独立测峰值应先复位。
+[主机脚本](../../tests/hil/uart.py)按 V2 UID 绑定两路数据口与控制口。内环镜像与普通固件分目录，命令切换见 [README](../../README.md)。两路用不同种子逐字节比对，并核对每路 USB OUT、TX DMA、RX DMA、USB IN 四个计数的增量。正常阶段先验零错、零丢弃，再单独注入闭口和停读；`tx_hwm`、`rx_hwm` 是上电以来的峰值，独立测峰值应先复位。
 
 - 两路均测 115200 7E2、921600 8O1、2 M 8N2、10 M 8N1，覆盖 1 / 7 / 63 / 64 / 65 / 511 / 512 / 513 / 1024 / 2048 B、整包 ZLP 和 DTR 拉低仍可通信。另测 CDC0 切到 8 M 时 CDC1 保持 10 M，单路活动灯引脚位图正确。
 - **HS 双路内环回**：60 秒基线后，另跑 `--seconds 600 --dap`。每路四项计数均为 600,000,000 B，主机计时均约 1.00 MB/s，零内容错误、丢弃、溢出和 UART / DMA / USB 错误。TX 峰值均为 16 槽，触发 NAK；RX 峰值分别 1,537 / 1,555 B（容量各 16 KiB）。同期完成 11,718 次 `stat`、39,605,077 次 DP 读取和 2,436 次 AP2 芯片 ID 校验。活动灯引脚均检测到有效电平，RGB DMA 未报错。
@@ -132,11 +132,11 @@ OpenOCD 0.12.0、USB HS、`cmsis_dap_backend usb_bulk`、接口 6、按 UID 指�
 - 修复总线复位后旧命令仍可操作 GPIO、DAP 方向使能与断连交错、串口切换漏计尾部 RX 及 DMA 拷贝期间套圈的风险。实板保留半行 GPIO 命令和两个未读 DAP 回复后触发 USB 总线复位：旧半行未执行、输出释放，DAP 可重新连接。
 - 双路 10 Mbaud 内环 + 双包 DAP 连读 + `stat` 60 秒：每路各 60,000,000 B 逐字节匹配，无丢弃、溢出或错误；3,986,276 次 DP 读取、245 次 AP2 ID 匹配。在两路 UART 传输、G0–G7 全高、SWD 活跃时发 `fw update`，三轮约 0.52–0.72 s 进入 Boot，原会话断开属预期，USB 重传后均核对新 App ID。
 - 普通引脚模式和内环模式另用临时测量 App 在反初始化前后经 J6 输出寄存器。交接前 HDMA 0–3 全开，交接后通道使能、15 个目标脚的 OE、UART 复用和目标脚上下拉均为 0。此为寄存器证据，不替代高阻漏电或瞬态测量。
-- `./run.sh test offline` 在临时目录编译[本机测试](../../tools/tests/protocol.c)，用 Python 打包的真实格式镜像喂入固件逻辑，覆盖镜像损坏、YMODEM 拒绝/重传/块号回绕/头页最后提交，以及 aicli 和 DAP 长度边界。
+- `./run.sh test offline` 在临时目录编译[本机测试](../../tests/offline/protocol.c)，用 Python 打包的真实格式镜像喂入固件逻辑，覆盖镜像损坏、YMODEM 拒绝/重传/块号回绕/头页最后提交，以及 aicli 和 DAP 长度边界。
 
 ### Windows 11 免装第三方驱动
 
-Linux [描述符检查](../../tools/tests/usb.py) `./run.sh test usb` 核对 App 产品名、`if04=aicli`，并实读 BOS 33 B、MS OS 2.0 178 B，与独立构造的结构逐字节比对，含平台 UUID、长度、功能子集 6、`WINUSB` 及双 NUL 结尾的 `DeviceInterfaceGUIDs`。以下 Windows 11 26100.1742（VirtualBox xHCI 透传，离线）实测早于 App 产品名调整：
+Linux [描述符检查](../../tests/hil/descriptors.py) `./run.sh test usb` 核对 App 产品名、`if04=aicli`，并实读 BOS 33 B、MS OS 2.0 178 B，与独立构造的结构逐字节比对，含平台 UUID、长度、功能子集 6、`WINUSB` 及双 NUL 结尾的 `DeviceInterfaceGUIDs`。以下 Windows 11 26100.1742（VirtualBox xHCI 透传，离线）实测早于 App 产品名调整：
 
 | 接口 | 系统绑定及结果 |
 | --- | --- |

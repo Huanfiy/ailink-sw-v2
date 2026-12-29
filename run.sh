@@ -78,7 +78,9 @@ case $action in
         ;;
     log) module=tools.host.dump ;;
     dev|update|rom) module=tools.host.$action ;;
-    *) module=tools.tests.$action ;;
+    offline) module=tests.offline ;;
+    usb) module=tests.hil.descriptors ;;
+    *) module=tests.hil.$action ;;
 esac
 
 if [[ ${1:-} != @(-h|--help) ]]; then
