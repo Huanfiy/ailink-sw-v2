@@ -12,13 +12,15 @@ App `1209:A152`、Boot `1209:A153` 目前仅用于本地样板，尚未获 [pid.
 
 | 使用场景 | 入口 | 首版交付 |
 | --- | --- | --- |
-| 两路高速串口 | CDC0 / CDC1 | 两路独立、透明、同时 10 Mbaud 全双工，满速目标限 USB HS |
+| 两路高速串口 | CDC0 / CDC1 | USB HS 下两路独立、透明、同时 10 Mbaud 全双工 |
 | 人和脚本控制 | CDC2 / `aicli` | 行命令、稳定 `OK` / `ERR`，8 路数字 GPIO、版本、诊断与升级入口 |
 | 调试外部目标 | CMSIS-DAP v2 | USB bulk → SWD，含目标开漏 nRESET；不做 JTAG / SWO |
 | 日常升级 | `fw update` → Boot CDC | 一根 USB 线，自动重连、YMODEM-1K 传包、回读版本；断刷可重传 |
 | 开发、空板、Boot 损坏 | V1 → J6 | UART0 ROM ISP、硬复位、早期日志和可离线解析的崩溃转储，不依赖 V2 USB |
 
-自动验收工具运行于 Linux。PWM、ADC、SPI、I²C、硬件流控后置；不兼容 V1 的 EP0 GPIO/PWM 私有命令，不移植外置 Flash 文件系统。V2 给别人做 SWD 与开发 V2 本身是两条独立链路。
+**USB 速率看 `stat`**：HS（480 Mbit/s）用于满载验收。FS（12 Mbit/s）保留枚举、USB 升级与恢复、`aicli`、GPIO、普通串口和基础 SWD 通信，不保证高速吞吐。两种速率共用同一份固件。
+
+自动验收工具运行于 Linux。PWM、ADC、SPI、I²C、硬件流控后置；不兼容 V1 的 EP0 GPIO/PWM 私有命令，不移植外置 Flash 文件系统。
 
 ## 一根 USB-C 线升级
 
@@ -68,7 +70,7 @@ stat 0            # CDC0 详细计数；另一路用 stat 1
 Linux 需 `libusb`、V2 串口和原始 USB 节点读写权限，`dialout` 本身不覆盖 DAP。优先使用发行版的 [OpenOCD udev 规则](https://github.com/openocd-org/openocd/blob/master/contrib/60-openocd.rules)：`*CMSIS-DAP*` 按产品名匹配，通过 `uaccess` 或 `plugdev` 授权，不限单板序列号。若系统缺少该规则，安装后重载规则并重新插拔设备。仅用串口或升级无需原始 USB 权限。
 
 ```bash
-./run.sh test usb       # 产品名、if04、BOS 与 MS OS 2.0 描述符，无需 SWD 目标
+./run.sh test usb       # 产品名、if04、当前速率的包长、BOS 和 MS OS 2.0，无需 SWD 目标
 ./run.sh test dap       # 多台 V2 加 --uid <V2序列号>，不需要 V1
 ```
 

@@ -39,12 +39,18 @@ def check(uid):
         if (dev.bcdUSB != 0x0210 or types != [2, 10, 2, 10, 2, 10, 255] or
                 [ep.bEndpointAddress for ep in cfg[(6, 0)]] != [3, 0x83]):
             raise RuntimeError('unexpected composite interface layout')
+        # Three CDC pairs and one DAP pair share the negotiated bulk packet size.
+        mps = {usb.util.SPEED_HIGH: 512, usb.util.SPEED_FULL: 64}.get(dev.speed)
+        bulk = [ep.wMaxPacketSize for intf in cfg for ep in intf
+                if usb.util.endpoint_type(ep.bmAttributes) == usb.util.ENDPOINT_TYPE_BULK]
+        if bulk != [mps] * 8:
+            raise RuntimeError(f'unexpected bulk packet sizes at USB speed {dev.speed}: {bulk}')
         if (dev.product != 'ailink V2 CMSIS-DAP CLI-if04' or
                 usb.util.get_string(dev, cfg[(4, 0)].iInterface) != 'aicli'):
             raise RuntimeError('unexpected iProduct or CLI interface name on if04')
         print(f'{dev.serial_number}: {dev.product}, if04=aicli; '
               f'BOS {len(bos)} B, MS OS 2.0 {len(ms)} B byte-exact; '
-              '3 CDC + WinUSB MI_06, endpoints 03/83')
+              f'3 CDC + WinUSB MI_06, bulk MPS {mps} B')
 
 
 if __name__ == '__main__':

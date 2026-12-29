@@ -60,7 +60,9 @@ Debug 专用 J6 注入命令为 `!fault <字符>\n`，选择符 `i/a/s/o/h` 对�
 
 ## 4. 里程碑与通过条件
 
-按依赖推进；未具备接线、对端或仪器条件的项目记作未验证。
+离线回归运行 `./run.sh test offline`；实板验收按接线选项执行，未具备对端或仪器条件的项目记作未验证。
+
+**性能只验 HS。** 仅当 USB 描述符、端点传输或 Boot 升级协议变更时补一次 FS 兼容性抽测，不设独立构建、吞吐门槛或长测矩阵。确认 `stat` 为 `usb=FS` 后，按变更范围核对 `test usb`（64 B bulk）、`gpio get`、串口 115200 / 921600 下 63、64、65 B 收发、基础 `test dap` 和单线升级恢复。`test uart` 是 HS 满载验收，不在 FS 下自动降级。
 
 | 阶段 | 实施与可观察结果 |
 | --- | --- |
@@ -136,7 +138,7 @@ OpenOCD 0.12.0、USB HS、`cmsis_dap_backend usb_bulk`、接口 6、按 UID 指�
 
 ### Windows 11 免装第三方驱动
 
-Linux [描述符检查](../../tests/hil/descriptors.py) `./run.sh test usb` 核对 App 产品名、`if04=aicli`，并实读 BOS 33 B、MS OS 2.0 178 B，与独立构造的结构逐字节比对，含平台 UUID、长度、功能子集 6、`WINUSB` 及双 NUL 结尾的 `DeviceInterfaceGUIDs`。以下 Windows 11 26100.1742（VirtualBox xHCI 透传，离线）实测早于 App 产品名调整：
+Linux [描述符检查](../../tests/hil/descriptors.py) `./run.sh test usb` 核对 App 产品名、`if04=aicli` 及 8 个 bulk 端点的最大包长，并实读 BOS 33 B、MS OS 2.0 178 B，与独立构造的结构逐字节比对，含平台 UUID、长度、功能子集 6、`WINUSB` 及双 NUL 结尾的 `DeviceInterfaceGUIDs`。以下 Windows 11 26100.1742（VirtualBox xHCI 透传，离线）实测早于 App 产品名调整：
 
 | 接口 | 系统绑定及结果 |
 | --- | --- |
