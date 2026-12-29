@@ -2,12 +2,16 @@
 
 from contextlib import redirect_stderr
 from io import StringIO
+import os
 from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import call, patch
 
 from tools import cli
-from tools.host import device
+from tools.build import prepare
+from tools.host import device, dump
 
 
 class Commands(unittest.TestCase):
@@ -16,8 +20,28 @@ class Commands(unittest.TestCase):
         self.assertEqual(cli.parse(['t', 'us']).action, 'usb')
         self.assertEqual(cli.parse(['b']).mode, 'release')
         self.assertFalse(cli.parse(['d']).boot)
-        with patch.dict('os.environ', AILINK_CALLER='/tmp/other'):
+        with patch.dict(os.environ, AILINK_CALLER='/tmp/other'):
             self.assertEqual(cli.parse(['u', 'a b.bin']).image, Path('/tmp/other/a b.bin'))
+
+    def test_log_tool_search(self):
+        with (TemporaryDirectory() as tmp, patch.dict(os.environ, {'PATH': tmp}, clear=True),
+              patch.object(prepare, 'GCC', Path(tmp) / 'toolchain')):
+            name = 'riscv64-unknown-elf-addr2line'
+            system = Path(tmp) / name
+            bundled = prepare.GCC / 'bin' / name
+            with self.assertRaisesRegex(FileNotFoundError, 'CROSS_COMPILE'):
+                dump.addr2line()
+            system.symlink_to(sys.executable)
+            self.assertEqual(dump.addr2line(), str(system))
+            os.environ['CROSS_COMPILE'] = ''
+            bundled.parent.mkdir(parents=True)
+            bundled.symlink_to(sys.executable)
+            self.assertEqual(dump.addr2line(), str(bundled))
+            os.environ['CROSS_COMPILE'] = 'riscv64-unknown-elf-'
+            self.assertEqual(dump.addr2line(), str(system))
+            os.environ['CROSS_COMPILE'] = 'missing-'
+            with self.assertRaisesRegex(FileNotFoundError, 'missing-addr2line'):
+                dump.addr2line()
 
     def test_reject_before_dispatch(self):
         for args in (['dev', '--bo'], ['dev', '--uid', ''], ['test', 'upgrade', 'app.bin'],

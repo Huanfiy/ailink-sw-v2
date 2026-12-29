@@ -61,6 +61,8 @@ sudo apt install python3-venv build-essential git curl unzip
 
 故障转储只经 UART0 发出，须事先启动 `log`。`./run.sh log <文件.uart>` 用 `build/symbols/<ID>/` 下的符号离线解码 `build/runs/` 中的记录。
 
+解码时若指定了 `CROSS_COMPILE`，只使用该前缀的 `addr2line`；否则先查项目工具链，再查 `PATH` 中的 `riscv64-unknown-elf-addr2line`。`log` 不下载交叉工具链。
+
 ## 提交改动
 
 每个 PR 聚焦一个问题，说明复现步骤和验证结果。[CI](.github/workflows/ci.yml) 运行离线测试并构建三种固件。实板测试请注明接线、镜像和 USB 速率。
