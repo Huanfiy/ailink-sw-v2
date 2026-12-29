@@ -48,8 +48,6 @@ ailink 是面向嵌入式工程师的开源自动化调试工具。本仓提供 
 
 升级前关闭控制口终端。看到 `verified App` 才表示同一块板已运行指定版本。**断刷后重跑同一条 `update`**；单槽不保留旧版。
 
-## 开源与发布
+## 许可
 
-[Apache-2.0](LICENSE) · [Arm 参考代码](applications/dap/reference/README.md)保留原许可 · [硬件](https://github.com/Huanfiy/ailink-hw-v2)采用 CERN-OHL-P-2.0。分发固件时需附带适用的第三方许可和版权声明，包括 [HPM SDK 的 BSD-3-Clause](https://github.com/hpmicro/rtt-pkg-hpm-sdk/blob/v1.10.0/LICENSE)。
-
-当前公开源码，**不发布样板固件包**。App `1209:A152`、Boot `1209:A153` 尚未获 [pid.codes](https://pid.codes/howto/) 分配，仅供本地样板使用。
+本仓原创代码和文档采用 [Apache-2.0](LICENSE)。[Arm CMSIS-DAP 参考实现](applications/dap/reference/README.md)和 [HPM SDK](https://github.com/hpmicro/rtt-pkg-hpm-sdk/blob/v1.10.0/LICENSE)遵循各自许可。[硬件设计](https://github.com/Huanfiy/ailink-hw-v2)采用 CERN-OHL-P-2.0。

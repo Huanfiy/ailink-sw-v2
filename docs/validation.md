@@ -1,15 +1,15 @@
 # ailink V2 实板验证
 
-这里记录样板上的观测结果和测量边界，不代表每次提交都跑过实板。复测前先看[命令与前提](../CONTRIBUTING.md)，协议和分区见[系统架构](architecture.md)。
+[复测命令与接线要求](../CONTRIBUTING.md) · [固件架构与协议](architecture.md)
 
-| 要验证什么 | 已有证据 | 不能据此推断 |
-| --- | --- | --- |
-| [启动与恢复](#boot) | J6 进出 ISP、分区回读、10 次复位、5 类故障 | 运行期任意故障都能自动恢复 |
-| [USB 升级](#update) | 错包、断刷、取消后断电再传 | NOR 忙时任意断电都安全 |
-| [SWD](#swd) | DPIDR 块读、H7 烧写与 GDB | 其他芯片的写速或最高 SWCLK |
-| [GPIO](#gpio) | 本脚电平与输出使能回读 | 排针通路和高阻漏电 |
-| [双串口](#uart) | HS 内环 600 秒、外部交叉 60 秒，均为双路 10 Mbaud | 绝对位宽与 FS 满载性能 |
-| [Windows 11](#windows) | 三路 COM、WinUSB、Boot 单 COM 升级 | Linux 主机脚本可直接在 Windows 运行 |
+| 项目 | 样板实测 |
+| --- | --- |
+| [启动与恢复](#boot) | J6 进出 ISP、分区回读、10 次复位、5 类故障恢复 |
+| [USB 升级](#update) | 拒绝错包，取消传输后断电再上电可经 USB 重传 |
+| [SWD](#swd) | DPIDR 块读、STM32H7 烧写与 GDB 单步 |
+| [GPIO](#gpio) | 8 路本脚电平与输出使能回读 |
+| [双串口](#uart) | USB HS 下双路同时 10 Mbaud，内环 600 秒、外部交叉 60 秒 |
+| [Windows 11](#windows) | 三路 COM、WinUSB、Boot 单 COM 升级 |
 
 ## 1. 一次接线，三条独立路径
 
@@ -55,9 +55,7 @@ PC ── USB ──────────────────────
 | 写入 | 烧录器独占串口，禁止日志进程抢读。[主机工具](../tools/host/dev.py)按 4 KiB 向外对齐写入范围，保留 Boot 的 NOR 参数之前 1 KiB，内容相同则跳过；不同则分区写并整段回读。`dev` 发现 Boot 不匹配即停止，只有 `dev --boot` 允许更新 Boot |
 | 捕获首字节 | 烧录器退出后，再次拉低并保持 RESETN，置 BOOT0 低；以 **115200 8N1、raw** 打开 V1 A 路并启动读取，清掉 ISP 残留后再释放 RESETN，完成采样后释放 BOOT0。先听后复位，避免 V1 的未开口丢弃策略吞掉早期日志 |
 | 判定 | 等 Boot 启动原因、App 构建 ID 和就绪标记。USB 功能阶段再核对枚举身份与 `info`。遇异常先保存现场，未匹配版本、超时或收到坏帧都不算通过 |
-| 收尾 | 失败或中断也释放 BOOT0 和 RESETN 为输入，关闭本轮占用。下轮先重读 GPIO 状态；V1 掉线则要求人工核实，不自动改选另一台 |
-
-V1 的 `if02` 留作可选低速对端。开发阶段从 J6 反复更新；**用户升级验收必须走 V2 自己的 USB**，不能自动回退到 J6。
+| 收尾 | 退出时释放 BOOT0 和 RESETN 为输入并关闭串口。V1 掉线时停止，不自动改选另一台 |
 
 ## 3. 无 JTAG 的崩溃取证
 
@@ -73,7 +71,7 @@ Debug 专用 J6 注入命令为 `!fault <字符>\n`，选择符 `i/a/s/o/h` 对�
 
 ## 4. USB 与外部接口
 
-**性能只验 HS。** 仅当 USB 描述符、端点传输或 Boot 升级协议变更时补一次 FS 兼容性抽测，不设独立构建、吞吐门槛或长测矩阵。确认 `stat` 为 `usb=FS` 后，按变更范围核对 `test usb`（64 B bulk）、`gpio get`、串口 115200 / 921600 下 63、64、65 B 收发、基础 `test dap` 和单线升级恢复。`test uart` 是 HS 满载验收，不在 FS 下自动降级。
+`test uart` 仅在 USB HS 下测量吞吐量。FS 兼容性复测以 `stat` 返回 `usb=FS` 为准，检查 64 B bulk 包长、`gpio get`、115200 / 921600 下的 63、64、65 B 串口收发、`test dap` 和 USB 升级恢复。
 
 ### USB 升级与断刷恢复
 
@@ -90,7 +88,7 @@ Linux 上 App 识别出 7 个接口，Boot 单 CDC 与 App 同 UID。默认两�
 | 传完 3 KiB 后取消，旧头已擦；隔离 V1 和自供电 H7 信号，真实断电后只接 V2 USB-C | 同 UID 的 Boot CDC 重新枚举，`update` 从头安装，App 三路 CDC 恢复，`info` 匹配、`stat` 为 HS |
 | 合法 App 在试启动确认前关中断卡死 | EWDG0 复位后 `BOOT recovery=trial`，Boot CDC 接受重传，正常 App 恢复 |
 
-**未覆盖**：真实断电发生在取消传输后的等待期，未用治具在 NOR 擦写忙或最终头页提交前后精确切断 VBUS。硬复位不等于断电。强制 FS 不代表已测物理 FS 集线器。后续 Windows、桥接和 SWD 验收见下文。
+断电测试的切断点是取消传输后的等待期，不是 NOR 擦写或提交头页期间。表中拉低 RESETN 的用例保持供电。
 
 <a id="swd"></a>
 
@@ -126,7 +124,7 @@ Linux 上 App 识别出 7 个接口，Boot 单 CDC 与 App 同 UID。默认两�
 
 ### H7 实际烧录、GDB 与 DAP 包队列
 
-专用样板 `DBGMCU_IDCODE=0x20036450`，容量寄存器 `0x1ff1e880` 与 OpenOCD 均报告 **128 KiB，单 Bank、单扇区**。仅操作 `[0x08000000,0x08020000)`，不根据系列名猜容量。RDP `0xaa`，无写保护。先用 `dump_image`、`flash read_bank` 分别完整备份并逐字节比对；每轮写入前复核原图，结束无论成败都还原，复位后再独立全读比对。原图和哈希仅留本地 `build/runs/<轮次>/h7/`，不入库。
+专用样板 `DBGMCU_IDCODE=0x20036450`，容量寄存器 `0x1ff1e880` 与 OpenOCD 均报告 **128 KiB，单 Bank、单扇区**。测试范围为 `[0x08000000,0x08020000)`，RDP `0xaa`，无写保护。写入前用 `dump_image` 和 `flash read_bank` 分别备份并逐字节比对；每轮结束后还原原始镜像，复位后全量读回比对。
 
 OpenOCD 0.12.0、USB HS、`cmsis_dap_backend usb_bulk`、接口 6、按 UID 指定 V2、请求 SWD 16 MHz。测试镜像为可执行计数循环加确定性填充，完整覆盖 131,072 B。下表写速仅计 `flash write_bank`，不含擦除、校验、还原；KB 为 1000 B。
 
@@ -135,8 +133,8 @@ OpenOCD 0.12.0、USB HS、`cmsis_dap_backend usb_bulk`、接口 6、按 UID 指�
 | 1 | 0.776 s | 1.228 s | 106.7 KB/s | 0.429 s，匹配 |
 | 2 | 0.788 s | 1.238 s | 105.9 KB/s | 0.458 s，匹配 |
 
-- Arm GNU GDB 14.2.90：`monitor reset halt` 用 `SYSRESETREQ`，PC=`0x08000400`，SP=`0x20010000`。硬件断点 `0x08000404` 命中后 `stepi`，R0 从 0 到 1、PC 到 `0x08000406`，再软复位回入口。首次脚本遇到旧 PC 缓存，复位后执行 `maintenance flush register-cache` 再判定。未依赖 nRESET。未安装 pyOCD / probe-rs。
-- HS 连续交替读取 121–127 个 DPIDR 字，三轮各 512 包取中位数、按请求顺序核对每个应答。旧单包 466.1 KiB/s，新固件单包 456.0 KiB/s、双包 491.7 KiB/s，无错包；这是 DP 载荷，不是目标 Flash 写速。双缓冲能重叠 SWD 与 IN，**本次未改善 OpenOCD 烧录速度**。
+- Arm GNU GDB 14.2.90：`monitor reset halt` 使用 `SYSRESETREQ` 而非 nRESET。执行 `maintenance flush register-cache` 后读到 PC=`0x08000400`、SP=`0x20010000`。硬件断点 `0x08000404` 命中后执行 `stepi`，R0 从 0 到 1、PC 到 `0x08000406`，再软复位回入口。
+- HS 连续交替读取 121–127 个 DPIDR 字，三轮各 512 包取中位数、按请求顺序核对每个应答。旧单包 466.1 KiB/s，新固件单包 456.0 KiB/s、双包 491.7 KiB/s，无错包；这是 DP 载荷，不是目标 Flash 写速。在上述 H7 台架上，双包提高了 DP 读吞吐量，未提高 OpenOCD 烧录速度。
 
 ### 并发时复位与升级
 
@@ -156,10 +154,4 @@ Linux [描述符检查](../tests/hil/descriptors.py) `./run.sh test usb` 核对 
 | App `MI_06` | `winusb.inf`，接口 GUID `{CDB3B5AD-293B-4663-AA36-1AAE46463776}`。实际 `CreateFile`、`WinUsb_Initialize` 并经 EP03/83 读取 DAP 信息及 H7 `0x6ba02477`、`0x20036450`。复合父节点和四个子节点问题码均为 0 |
 | Boot `MI_00` | 控制台收到 `OK reboot=boot` 后，同 UID 不同 PID，单 COM、`usbser.inf`、无设备问题。Windows 端收到 `C`，实际发 47 个 YMODEM-1K 数据包（47,156 B）及空结束块，重连核对 Release ID、`loop=0` 和 WinUSB 读 H7 |
 
-Boot / App 切换时 PID 改变，虚拟机需按同一 UID 重新附加设备。释放透传后，Linux 重新通过描述符、`aicli` 和 DAP 检查。
-
-### 现场待验（普通 App，先确认 `stat` 为 `loop=0`）
-
-- GPIO：无其他负载，先全输入。G0↔G4、G1↔G5、G2↔G6、G3↔G7（J4.1–4 分别接 J3.1–4）。执行 `./run.sh test gpio --paired`；每对只允许一端输出，测高低后释放再换向。复位/升级高阻可用外部弱上拉或弱下拉与示波器补验。
-- 串口：另接自供电 H7，运行 `./run.sh test uart --cross --seconds 600 --dap` 验证外部交叉与 SWD 长时并发。两路 10 Mbaud 8N1 每向净吞吐 ≥ 0.95 MB/s，正常读取时零错、零丢弃、零溢出。交叉互收不能证明绝对波特率，另用示波器或逻辑分析仪量 TX1/TX2 连发 `0x55` 的位宽（目标 100 ns）。
-- 指示灯：单路交叉发送时核对 TX1+RX2 / TX2+RX1，检查 D8 的颜色与 PA03 单线时序。SWD 另量 SWCLK；接入 J2.4 后再单独验 nRESET 拉低与释放。
+Boot / App 切换时 PID 改变，虚拟机需按同一 UID 重新附加设备。

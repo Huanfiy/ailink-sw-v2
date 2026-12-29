@@ -14,7 +14,7 @@ HPM5301IEG1 (RV32) 自动化调试工具。独立裸机 Boot + RT-Thread App + L
 ## 修改约束
 
 - 改跨模块契约先读[架构](docs/architecture.md)。`common/` 不依赖 RTOS；寄存器、引脚与 DMA 留在 `board/`。ISR 只交接数据或事件。`applications/dap/reference/`、`packages/` 和外部 RT-Thread 只读。
-- `./run.sh test` 是无硬件基线（[测试](tests/offline/)）。固件改动再跑 `./run.sh build`；涉及 Debug、环回或构建链时覆盖相关模式。分清实测、历史数据、未验证。
+- `./run.sh test` 是无硬件基线（[测试](tests/offline/)）。固件改动再跑 `./run.sh build`；涉及 Debug、环回或构建链时覆盖相关模式。
 - [实板测试](tests/hil/) 按[接线与风险](CONTRIBUTING.md)逐项选择。未经明确授权不驱动引脚、不复位、不擦写；`dev` 的 UID 属于 V1，`cli` / `update` 属于 V2。不得自动追加 `--boot`，不得把 `test upgrade` 当作升级或让 USB 失败回退到 J6。
-- `build/runs/` 与 `build/symbols/` 是配套取证数据，不整目录清理 `build/`。样板 PID 未获分配，不发布固件。
-- 文档记录与清理遵循 [docs-rules.md](docs-rules.md)：新增前过 §3，改代码后按 §5 核查失实文档。
+- `build/runs/` 与 `build/symbols/` 是配套取证数据，不整目录清理 `build/`。
+- 交付汇报、维护者提醒和待确认事项只在对话中给出。文档遵循 [docs-rules.md](docs-rules.md)：新增前过 §3，改代码后按 §5 核查失实文档。

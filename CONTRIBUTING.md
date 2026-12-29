@@ -16,12 +16,12 @@ sudo apt install python3-venv build-essential git curl unzip
 
 - Python 3.10+。首次执行按 [requirements.txt](requirements.txt) 建立项目虚拟环境。`test` 等价于 `test offline`，覆盖主机入口、镜像、YMODEM、aicli 和 DAP 边界。
 - 首次构建将 [GCC 10.2.0](https://github.com/RT-Thread/toolchains-ci/releases/tag/v1.4)（压缩包约 460 MB）、RT-Thread v5.2.2 所需目录和 HPM SDK 拉到 `packages/`，校验依据在 [prepare.py](tools/build/prepare.py)。不需要硬件仓、V1 源码或系统 SCons。
-- 复用本机依赖时，设 `RTT_ROOT` 为对应 RT-Thread 源码根目录，`CROSS_COMPILE` 为编译器前缀（如 `riscv64-unknown-elf-`，要求 GCC 10.2.0、`rv32imafc/ilp32f`、newlib-nano、nosys）。这两个变量可独立设置。切换工具链可能改变构建 ID；解码时使用对应的 `addr2line`。
+- 复用本机依赖时，设 `RTT_ROOT` 为对应 RT-Thread 源码根目录，`CROSS_COMPILE` 为编译器前缀（如 `riscv64-unknown-elf-`，要求 GCC 10.2.0、`rv32imafc/ilp32f`、newlib-nano、nosys）。两个变量可独立设置。转储解码使用同一前缀的 `addr2line`。
 - `build/<模式>/` 包含 `boot.bin`、带镜像头的 `app.bin`、ELF、MAP 和 `images.json`。清单含载入地址、入口、长度、构建 ID、SHA-256。`build -v` 显示编译命令。默认 `SOURCE_DATE_EPOCH=0`，版本看 `cli info`，不看 RT-Thread 横幅日期。
 
 ## 按改动选择实板测试
 
-`./run.sh test -h` 列出全部用例。实板测试不会替你选第一块板；多板用 `--uid` 指定 **V2**。以下操作需要串口读写权限，硬件前提不同，不要批量执行。
+`./run.sh test -h` 列出全部用例。下表各项需要串口读写权限；接入多台 V2 时，用 `--uid` 指定其中一台。
 
 <a id="swd"></a>
 
@@ -29,7 +29,7 @@ sudo apt install python3-venv build-essential git curl unzip
 | --- | --- |
 | `test usb` | 仅需 V2。检查接口、协商包长、BOS 和 WinUSB 描述符 |
 | `test dap` | [自供电单目标 SWD 接线](README.md#连接目标板)。只读 DPIDR；`--seconds N` 请求 8 MHz 持续读取，不访问 AP |
-| `test gpio` | **先断开负载**。逐脚驱动再释放；加 `--paired` 前将 G0–G3 分别接 G4–G7 |
+| `test gpio` | **先断开负载**。逐脚驱动再释放；使用 `--paired` 时将 G0–G3（J4.1–4）分别接 G4–G7（J3.1–4） |
 | `test uart --cross` | 普通 App、USB HS。J2.7 TX1 → J2.3 RX2、J2.1 TX2 → J2.9 RX1；默认满载 60 秒 |
 | `test upgrade <app.bin> --uid <V2序列号>` | **仅限专用样板，会故意断刷和擦写 App**。从 App 启动，结束时安装指定镜像；恢复用 `update` |
 
@@ -57,8 +57,12 @@ sudo apt install python3-venv build-essential git curl unzip
 ./run.sh test fault  # 要求板上匹配当前 Debug：10 次复位、5 类故障，不烧写
 ```
 
-`dev` 发现 Boot 不匹配会停止，先检查工具链、源码和已装版本，不能把 `--boot` 当作自动重试。故障现场不写 Flash，须事先监听。保留 `build/runs/` 原始记录和 `build/symbols/<ID>/` 符号；`./run.sh log <文件.uart>` 可离线解码。
+`dev` 会比对板上 Boot 和本地镜像，内容不一致时停止。更换工具链也可能改变构建 ID，只有显式指定 `--boot` 才允许写入 Boot。
+
+故障转储只经 UART0 发出，须事先启动 `log`。`./run.sh log <文件.uart>` 用 `build/symbols/<ID>/` 下的符号离线解码 `build/runs/` 中的记录。
 
 ## 提交改动
 
-一笔改动解决一个问题。PR 写明动机、复现方式、运行过的命令和未验证范围。[CI](.github/workflows/ci.yml) 只做离线回归和三种固件构建，不能替代[实板测量](docs/validation.md)。提交 [Issue](https://github.com/Huanfiy/ailink-sw-v2/issues/new/choose) 前请隐去 UID 和目标数据；不要上传原始转储或固件。安全问题请[私密报告](.github/SECURITY.md)。
+每个 PR 聚焦一个问题，说明复现步骤和验证结果。[CI](.github/workflows/ci.yml) 运行离线测试并构建三种固件。实板测试请注明接线、镜像和 USB 速率。
+
+提交 [Issue](https://github.com/Huanfiy/ailink-sw-v2/issues/new/choose) 前请隐去 UID 和目标数据；不要上传原始转储或固件。安全问题请[私密报告](.github/SECURITY.md)。
