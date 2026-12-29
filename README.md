@@ -2,7 +2,9 @@
 
 **用一根 USB-C 线，同时收两路串口日志、用脚本控制 GPIO、用 GDB 调试目标板。**
 
-ailink 是面向嵌入式工程师的开源自动化调试工具。本仓提供 V2 固件和 Linux 主机工具。控制命令走独立的 `aicli` 口，不会混入目标板的串口数据。
+ailink 是面向嵌入式工程师的开源自动化调试工具。控制命令走独立的 `aicli` 口，不会混入目标板的串口数据。
+
+本仓提供 V2 固件和 Linux 主机工具。[Windows 11](docs/validation.md#windows) 使用系统自带的 `usbser` 和 `WinUSB` 即可识别三路 COM 和 CMSIS-DAP 探针。
 
 ![开发机通过 USB-C 连接 ailink V2：脚本经 if04 控制 8 路 GPIO，if00 和 if02 各提供一路 10 Mbaud 串口，GDB 经 if06 调试 SWD 目标](docs/images/ailink.svg)
 
