@@ -10,7 +10,7 @@
 
 ### 布局与职责
 
-**正常启动不枚举 Boot CDC。** 本板复位时 BOOT1 为低。拉高 BOOT0 可绕过 Flash 中的两个镜像，进入芯片的 [UART0 ROM ISP](https://www.hpmicro.com/Public/Uploads/uploadfile/files/20250205/HPM5300DSV011.pdf#page=75)。USB 升级则由常驻 Boot 实现。
+**正常启动时主机看到 App，升级时看到 Boot 的单 CDC。** 本板复位时 BOOT1 为低。拉高 BOOT0 可绕过 Flash 中的两个镜像，进入芯片的 [UART0 ROM ISP](https://www.hpmicro.com/Public/Uploads/uploadfile/files/20250205/HPM5300DSV011.pdf#page=75)。
 
 ![BOOT0 高时进入 ROM ISP，低时由 Boot 判定试启动或等待升级。1 MiB Flash 中 Boot 占 128 KiB，单槽 App 占 896 KiB](images/boot.svg)
 
@@ -79,7 +79,7 @@
 <details>
 <summary>设备识别、驱动绑定与端点注册</summary>
 
-- **Linux**：App 产品名 `ailink V2 CMSIS-DAP CLI-if04` 匹配 OpenOCD 通用 udev 规则。主机按 VID/PID、厂商、UID 和 `aicli` 接口识别 App，再按 USB 父设备绑定两个数据口和 DAP，不依赖显示名或 tty 序号。Boot 产品名为 `ailink V2 Boot`。
+- **Linux**：App 产品名 `ailink V2 CMSIS-DAP CLI-if04` 匹配 OpenOCD 通用 udev 规则。[独立 CLI](../run.sh) 和[开发工具](../tools/host/device.py)按 VID/PID、厂商、UID 和 `aicli` 接口识别 App。实板测试再按 USB 父设备绑定两个数据口和 DAP。Boot 产品名为 `ailink V2 Boot`。
 - **Windows**：MS OS 2.0 描述符仅为接口 6 指定 WinUSB，三路 CDC 使用 `usbser`。见 [Windows 11 实测](validation.md#windows)。
 - **固件**：含 EP0 共用 8 IN / 5 OUT，低于 [HPM5301 的 16 IN / 16 OUT](https://hpm-sdk.readthedocs.io/zh-cn/latest/api_doc/HPM5300_2HPM5301_2hpm__soc__feature_8h.html)。仅 [App](../applications/usb_app.c) 包装 `usbd_initialize`，在注册描述符后、打开 USB 中断前挂接额外端点，再把总线事件分发给[控制口](../common/control.c)、DAP 和串口桥。
 
@@ -93,7 +93,7 @@
 
 - **发送**：连续整包合并提交，TX DMA 完成后才归还槽位。槽满时不再挂接 OUT，USB 用 NAK 让主机稍后重试。
 - **接收**：UART 空闲中断触发短包发送，持续接收时最多等待 2 tick 凑包。整包后补零长包（ZLP）。复制期间若 DMA 套圈或 USB 会话切换，丢弃这次复制结果。
-- **反压**：暂停 OUT 只能限制主机继续写入，不能阻止外部 UART 发送。10 Mbaud、8N1 时接收环只容纳约 16.4 ms 的数据。没有 RTS/CTS，主机长时间停读仍会丢数据。
+- **反压**：暂停 OUT 只限制主机写入。本板没有 RTS/CTS 流控，外部 UART 仍可继续发送。10 Mbaud、8N1 时接收环可容纳约 16.4 ms 的数据，主机长时间停读会丢数据。
 
 <details>
 <summary>端口开关、DMA 分配与波特率切换</summary>
@@ -101,7 +101,7 @@
 - 主机取走 IN 探测 ZLP 后才开始转发，不回放开口前的积压。空闲 20 ms 后再次探测。DTR 下降触发重新探测，不直接判定关闭；IN 超过 100 ms 未完成时按关闭处理，撤回在途数据、保留端点数据翻转位并清除积压。
 - [板级驱动](../board/bridge_uart.c)独占 UART3（HDMA 0/1：RX/TX）和 UART2（HDMA 2/3：RX/TX）。DLM 缓冲转换为系统地址。接收进度由 DMA 圈数和剩余量计算。ISR 交接缓冲、记录事件并唤醒线程，不解析命令或打印。
 - 改线路参数时按 OUT 序号分批，等 TX DMA 完成且 `TEMT` 置位再切换。驱动比较 120 / 80 MHz 参考源和偶数过采样分频，10 Mbaud 采用 120 MHz / 12。`actual` 由寄存器反算。
-- 仅 `build loop` 定义 `AILINK_UART_LOOP`，置 `MCR.LOOP` 且不接管外部 TX/RX。普通 Debug 和 Release 无运行时环回开关。
+- 片内环回由构建模式决定。`build loop` 定义 `AILINK_UART_LOOP` 并置 `MCR.LOOP`，在 UART 内部连接 TX/RX；普通 Debug 和 Release 使用外部引脚。
 
 </details>
 
@@ -119,7 +119,7 @@
 | `stat` / `stat 0` / `stat 1` | 系统摘要 / 两路串口各自的线路参数、字节数和错误计数 |
 | `fw update` | 应答完成后切到 Boot 的单 CDC 接收口 |
 
-[GPIO](../board/user_io.c) 的 G0–G3 对应 PB13–10，G4–G7 对应 PA28–31。`LOOP_BACK` 只开启本脚输入回读，不连接不同引脚。行缓冲、引脚写入和应答绑定同一 USB 会话。关闭终端保留输出，USB 复位、断连或升级则释放。
+[GPIO](../board/user_io.c) 的 G0–G3 对应 PB13–10，G4–G7 对应 PA28–31。`LOOP_BACK` 用于回读本脚的实际电平。行缓冲、引脚写入和应答绑定同一 USB 会话。关闭终端保留输出，USB 复位、断连或升级则释放。
 
 ### CMSIS-DAP v2 的两个在途包
 
