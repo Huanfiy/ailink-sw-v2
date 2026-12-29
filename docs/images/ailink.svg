@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="286" viewBox="0 0 960 286" role="img" aria-labelledby="title desc">
+  <title id="title">ailink V2 的 USB 接口与目标信号</title>
+  <desc id="desc">一根 USB-C 线。if00 和 if02 分别连接两路串口，if04 是脚本控制 GPIO 的 aicli，if06 是连接目标 SWD 的 CMSIS-DAP v2。</desc>
+  <style>
+    text { font: 18px system-ui, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; fill: #1b3148 }
+    .head { font-size: 16px; fill: #51677d }
+    .name { font-size: 21px; font-weight: 650 }
+    .port { font: 17px ui-monospace, 'DejaVu Sans Mono', monospace; fill: #51677d }
+    .control { fill: #006f69; font-weight: 650 }
+  </style>
+  <defs>
+    <path id="link" d="M0 0h82m-76-5-6 5 6 5m70-10 6 5-6 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </defs>
+  <rect width="960" height="286" rx="12" fill="#fff"/>
+  <rect x="300" y="16" width="360" height="254" rx="10" fill="#f5f8fb" stroke="#cfdae4"/>
+  <path d="M300 74h360" stroke="#d9e2eb"/>
+  <rect x="301" y="138" width="358" height="62" fill="#e1f5f1"/>
+  <g text-anchor="middle">
+    <text x="112" y="52" class="head">开发机</text>
+    <text x="242" y="52" class="head">USB-C</text>
+    <text x="480" y="53" class="name">ailink V2</text>
+    <text x="856" y="52" class="head">目标板 · 3.3 V</text>
+    <text x="112" y="113">串口终端</text>
+    <text x="112" y="176" class="control">自动化脚本</text>
+    <text x="112" y="239">GDB / OpenOCD</text>
+    <text x="856" y="113">TX1/RX1 · TX2/RX2</text>
+    <text x="856" y="176" class="control">GPIO · G0–G7</text>
+    <text x="856" y="239">SWD · nRESET</text>
+  </g>
+  <g color="#8ba0b5">
+    <use href="#link" x="201" y="106"/><use href="#link" x="677" y="106"/>
+    <use href="#link" x="201" y="169" color="#16887f"/><use href="#link" x="677" y="169" color="#16887f"/>
+    <use href="#link" x="201" y="232"/><use href="#link" x="677" y="232"/>
+  </g>
+  <text x="330" y="112" class="port">if00 · if02</text>
+  <text x="330" y="175" class="port control">if04</text>
+  <text x="330" y="238" class="port">if06</text>
+  <text x="488" y="113">双路 UART</text>
+  <text x="488" y="176" class="control">aicli</text>
+  <text x="488" y="239">CMSIS-DAP v2</text>
+</svg>
