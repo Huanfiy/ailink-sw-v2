@@ -101,7 +101,7 @@ def ensure_venv():
     stamp = Path('.venv/.deps')
     requirements = Path('requirements.txt').read_bytes()
     if Path(sys.prefix).resolve() != Path('.venv').resolve():
-        subprocess.run([sys.executable, '-m', 'venv', '.venv'], check=True)
+        subprocess.run([sys.executable, '-m', 'venv', '.venv'], stdout=sys.stderr, check=True)
         os.execv(python, [str(python), '-m', 'tools.cli', *sys.argv[1:]])
     if not stamp.is_file() or stamp.read_bytes() != requirements:
         print('Installing requirements.txt into .venv …', file=sys.stderr, flush=True)
