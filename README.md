@@ -4,9 +4,9 @@
 
 **已上板：双路 10 Mbaud 串口桥、8 路 GPIO、CMSIS-DAP v2、`aicli` 和单线升级。** Linux 已测双路 UART 片内环回及外部交叉、GPIO 本脚回读、H7 Flash 烧录与 GDB；Windows 11 已验证系统自带的三路 COM、WinUSB 探针和 Boot 单 COM 升级。GPIO 跨脚、实际位宽和活动灯方向待验。
 
-[系统架构](docs/design/architecture.md) · [接线、供电与验收](docs/design/bringup.md)
+[系统架构](docs/design/architecture.md) · [接线、供电与验收](docs/design/bringup.md) · [KiCad 硬件设计](https://github.com/Huanfiy/ailink-hw-v2) · [Apache-2.0](LICENSE)
 
-当前 USB VID/PID 仅供样板验证，发布固件前须取得授权。
+App `1209:A152`、Boot `1209:A153` 目前仅用于本地样板，尚未获 [pid.codes](https://pid.codes/howto/) 分配。正式发布固件前须取得授权。
 
 ## 首版边界
 
@@ -122,3 +122,7 @@ docs/design/                     当前设计与台架验收依据
 - **App**：RT-Thread `v5.2.2` + 内置 CherryUSB + HPM SDK。以 `$RTT_ROOT/bsp/hpmicro/hpm5301evklite` 为起点，新建本板 BSP。固定 [rtt-pkg-hpm-sdk v1.10.0](https://github.com/hpmicro/rtt-pkg-hpm-sdk/tree/v1.10.0)。当前裁剪配置在 `board/rtconfig.h`，静态线程，无堆；沿用参考 BSP 的启动与陷阱入口，不执行其 EVK 板级初始化。
 - **Boot**：独立裸机目标，复用相同版本的 HPM SDK、CherryUSB 设备栈与最小板级代码，不链接 RT-Thread 或 App。`board/layout.py` 定义分区和 NOR 参数，`tools/build/images.py` 用实际 ELF 装载段检查启动头与分区边界。
 - **依赖方向**：业务 → 板级接口 / 协议栈 → SDK。寄存器和 DMA 细节只进 `board/`；内核和第三方只读。沿用 V1 静态资源、短 ISR、错误上报原则；保留 CMSIS-DAP 参考实现及许可，替换平台动作。V1 和硬件仓只作参考，不参与构建。
+
+## 开源许可
+
+本仓原创固件、工具和文档采用 [Apache License 2.0](LICENSE)。[Arm CMSIS-DAP 参考实现](applications/dap/reference/README.md)保留原始版权和许可。外部依赖遵循各自许可，分发固件时需一并提供适用的版权与许可声明，包括 [HPM SDK 的 BSD-3-Clause](https://github.com/hpmicro/rtt-pkg-hpm-sdk/blob/v1.10.0/LICENSE)。[硬件工程](https://github.com/Huanfiy/ailink-hw-v2)独立采用 CERN-OHL-P-2.0。
