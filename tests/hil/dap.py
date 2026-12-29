@@ -85,3 +85,10 @@ class Probe:
 def check(uid, seconds=0, stop=None):
     with raw_usb(uid) as dev:
         Probe(dev).check(dev.serial_number, seconds, stop)
+
+
+if __name__ == '__main__':
+    from tools import task
+
+    with task() as (uid, seconds):
+        check(uid or None, int(seconds))

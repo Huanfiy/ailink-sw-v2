@@ -116,3 +116,14 @@ def monitor(uid):
                     print(report, end='', flush=True)
                 except (ValueError, OSError, subprocess.SubprocessError) as exc:
                     print(f'{log.name}: {exc}', file=sys.stderr)
+
+
+if __name__ == '__main__':
+    from tools import task
+
+    with task() as (uid, capture):
+        if capture:
+            _, report = decode(Path(capture).read_bytes())
+            print(report, end='')
+        else:
+            monitor(uid or None)

@@ -81,3 +81,11 @@ def check(uid, image):
         incomplete(port, data)
         corrupt_payload(port, data)
     update.update(data, boot.serial_number)
+
+
+if __name__ == '__main__':
+    from pathlib import Path
+    from tools import task
+
+    with task() as (uid, image):
+        check(uid, Path(image))

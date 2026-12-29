@@ -4,9 +4,9 @@ HPM5301IEG1 (RV32) 自动化调试工具。独立裸机 Boot + RT-Thread App + L
 
 | 任务 | 先看 | 联动检查 |
 | --- | --- | --- |
-| 主机命令、依赖、CI | [参数与分派](tools/cli.py)、[依赖准备](tools/build/prepare.py) | [SConstruct](SConstruct)、[CI](.github/workflows/ci.yml) |
+| 主机命令、依赖、CI | [参数与分派](run.sh)、[构建依赖](tools/build/prepare.py) | `help` 和 `cli` 保持单文件免 Python；[SConstruct](SConstruct)、[CLI 测试](tests/offline/test_cli.py)、[CI](.github/workflows/ci.yml) |
 | 分区、镜像、升级 | [布局](board/layout.py)、[封装](tools/build/images.py)、[双端校验](common/image.c) | [Boot](bootloader/)、[Flash](board/flash.c)、[USB 更新](tools/host/update.py) |
-| 枚举与端口选择 | [描述符](common/descriptors.c)、[端点](applications/usb_app.c) | [主机选择](tools/host/device.py)、[描述符测试](tests/hil/descriptors.py) |
+| 枚举与端口选择 | [描述符](common/descriptors.c)、[端点](applications/usb_app.c) | [串口 CLI](run.sh)、[升级与实板测试](tools/host/device.py)、[描述符测试](tests/hil/descriptors.py) |
 | 控制、GPIO、统计 | [aicli](applications/aicli.c)、[控制口](common/control.c) | [引脚](board/user_io.c)、[诊断](applications/diag/) |
 | UART / SWD | [串口泵](applications/usb_bridge/)、[探针](applications/dap/) | [DMA](board/bridge_uart.c)、[SWD 移植](board/dap/) |
 | J6、首刷、崩溃 | [开发指南](CONTRIBUTING.md#j6)、[ROM](tools/host/rom.py)、[烧录](tools/host/dev.py) | [异常帧](board/fault.c)、[解码](tools/host/dump.py)、[故障验证](tests/hil/fault.py) |

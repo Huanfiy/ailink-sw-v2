@@ -218,3 +218,10 @@ def check(uid, cross, seconds, dap):
         packets(cli, streams, cross)
         load(cli, streams, cross, seconds, uid if dap else None)
         gating(cli, streams, cross)
+
+
+if __name__ == '__main__':
+    from tools import task
+
+    with task() as (uid, cross, seconds, dap):
+        check(uid or None, cross == '--cross', int(seconds), dap == '--dap')

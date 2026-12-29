@@ -72,3 +72,10 @@ def programmer():
     archive(HPM, f'https://github.com/hpmicro/hpm_manufacturing_tool/releases/download/v0.7.0/{HPM.name}.tar.gz',
             '6d87224d594336537a1dc4265b97e112de0078bef7a9157a0f1d368bd98846da')
     os.environ['HPM_CMD'] = str(HPM / 'hpm_manufacturing_cmd')
+
+
+if __name__ == '__main__':
+    from tools import task
+
+    with task() as (mode, verbose):
+        build(mode, verbose == '-v')

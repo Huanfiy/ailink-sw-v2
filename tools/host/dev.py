@@ -126,3 +126,13 @@ def flash(uid, boot):
             program(run, tmp, 'app', fw['app'][1], write=True)
         raw = normal_boot(port, fw, dump.run_dir() / 'boot.uart')
         print(raw.decode(errors='replace'), end='')
+
+
+if __name__ == '__main__':
+    from tools import task
+    from tools.build import prepare
+
+    with task() as (uid, boot):
+        prepare.build('debug')
+        prepare.programmer()
+        flash(uid or None, boot == '--boot')

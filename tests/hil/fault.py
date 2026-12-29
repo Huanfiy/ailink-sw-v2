@@ -51,3 +51,12 @@ def check(uid):
         if port.read(1) or dev.receive(port, b'BOOT ', timeout=2.5):
             raise RuntimeError('unexpected output after recovery')
         print('Normal startup restored; stable past watchdog timeout')
+
+
+if __name__ == '__main__':
+    from tools import task
+    from tools.build import prepare
+
+    with task() as (uid,):
+        prepare.build('debug')
+        check(uid or None)

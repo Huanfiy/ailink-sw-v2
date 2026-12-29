@@ -44,3 +44,10 @@ def check(uid, paired):
             state(port, 0)
         print('8/8 high-low-high, invalid arguments and OE release verified:',
               'paired external readback' if paired else 'local pad readback only')
+
+
+if __name__ == '__main__':
+    from tools import task
+
+    with task() as (uid, paired):
+        check(uid or None, paired == '--paired')

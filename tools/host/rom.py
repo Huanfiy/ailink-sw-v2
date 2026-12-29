@@ -143,3 +143,13 @@ def isp(dev, tty, monitor=None):
             yield probe(cli, tty, Path(tmp)), Path(tmp)
     finally:
         reset(dev, isp=False, monitor=monitor)
+
+
+if __name__ == '__main__':
+    from tools import task
+    from tools.build import prepare
+
+    with task() as (uid,):
+        prepare.programmer()
+        with board(uid or None) as (dev, tty), isp(dev, tty):
+            pass

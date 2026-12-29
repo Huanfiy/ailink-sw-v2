@@ -27,6 +27,7 @@ jobs:
       - name: Check CLI on a fresh checkout
         run: |
           shellcheck run.sh
+          PATH=/nonexistent /bin/bash run.sh cli --help
           ./run.sh dev --boot --help
           ./run.sh test upgrade --help
           test ! -e .venv

@@ -63,3 +63,10 @@ def update(data, uid=None):
         if actual != expected:
             raise RuntimeError(f'expected {expected}, got {actual}')
     print(f'{uid}: verified App {actual}')
+
+
+if __name__ == '__main__':
+    from tools import task
+
+    with task() as (uid, image):
+        update(Path(image).read_bytes(), uid or None)

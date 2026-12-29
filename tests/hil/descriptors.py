@@ -50,3 +50,10 @@ def check(uid):
         print(f'{dev.serial_number}: {dev.product}, if04=aicli; '
               f'BOS {len(bos)} B, MS OS 2.0 {len(ms)} B byte-exact; '
               f'3 CDC + WinUSB MI_06, bulk MPS {mps} B')
+
+
+if __name__ == '__main__':
+    from tools import task
+
+    with task() as (uid,):
+        check(uid or None)

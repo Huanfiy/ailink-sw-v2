@@ -52,13 +52,9 @@ def request(port, text):
     return line
 
 
-def info_prefix(uid):
-    return f'OK board=ailink-v2 uid={uid} build='
-
-
 def info(port, uid):
     line = request(port, 'info')
-    prefix = info_prefix(uid)
+    prefix = f'OK board=ailink-v2 uid={uid} build='
     if not line.startswith(prefix):
         raise RuntimeError(f'unexpected aicli identity: {line!r}')
     return line[len(prefix):]
@@ -68,14 +64,6 @@ def info(port, uid):
 def console(control):
     with serial.Serial(control.device, 115200, timeout=2, write_timeout=2, exclusive=True) as port:
         yield port, info(port, control.serial_number)
-
-
-def command(uid, text):
-    control = select(uid, APP)
-    with console(control) as (port, build):
-        if text == 'info':
-            return info_prefix(control.serial_number) + build
-        return request(port, text)
 
 
 def _parent(port):

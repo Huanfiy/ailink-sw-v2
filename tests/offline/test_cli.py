@@ -1,36 +1,145 @@
-"""Exercise the public CLI without opening serial ports or touching a board."""
+"""Exercise run.sh against a private sysfs tree and a pseudo-terminal, never real boards."""
 
-from contextlib import redirect_stderr
-from io import StringIO
+import fcntl
 import os
 from pathlib import Path
+import select
+import shutil
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import call, patch
+from unittest.mock import patch
 
-from tools import cli
 from tools.build import prepare
-from tools.host import device, dump
+from tools.host import dump
+
+UID = 'A' * 32
+INFO = f'OK board=ailink-v2 uid={UID} build=0123456789abcdef'
 
 
 class Commands(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        shutil.copy('run.sh', self.root)
+        # Only the standard Linux tools needed by the standalone shell CLI.
+        for tool in ('bash', 'flock', 'stty', 'timeout', 'printf'):
+            (self.root / tool).symlink_to(shutil.which(tool))
+        self.env = {'PATH': str(self.root)}
+
+    def start(self, *args):
+        # Intercept developer tasks before setup and record their positional arguments.
+        script = '''
+            source ./run.sh
+            sys_tty=$PWD/tty
+            dev_dir=$PWD/dev
+            run_py() { printf '%s\\n' "$@"; }
+            main "$@"
+        '''
+        return subprocess.Popen(['bash', '-c', script, 'bash', *args], cwd=self.root, env=self.env,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    def invoke(self, *args, status=0):
+        with self.start(*args) as proc:
+            out, err = proc.communicate(timeout=4)
+            self.assertEqual(proc.returncode, status, (args, out, err))
+            if status:
+                self.assertEqual(out, '')
+                self.assertTrue(err)
+                return err
+            self.assertEqual(err, '')
+            return out
+
     def test_defaults_and_prefixes(self):
-        self.assertEqual(cli.parse(['t']).action, 'offline')
-        self.assertEqual(cli.parse(['t', 'us']).action, 'usb')
-        self.assertEqual(cli.parse(['b']).mode, 'release')
-        self.assertEqual(cli.parse(['b', 'd']).mode, 'debug')
-        self.assertEqual(cli.parse(['b', '-v', 'lo']).mode, 'loop')
-        self.assertEqual(cli.parse(['build', 'r', '-v']).mode, 'release')
-        self.assertFalse(cli.parse(['d']).boot)
-        with patch.dict(os.environ, AILINK_CALLER='/tmp/other'):
-            self.assertEqual(cli.parse(['u', 'a b.bin']).image, Path('/tmp/other/a b.bin'))
+        self.assertEqual(self.invoke('t').splitlines()[0], 'unittest')
+        self.assertEqual(self.invoke('t', 'us').splitlines()[0], 'tests.hil.descriptors')
+        self.assertEqual(self.invoke('b').splitlines()[2], 'release')
+        self.assertEqual(self.invoke('b', 'd').splitlines()[2], 'debug')
+        self.assertEqual(self.invoke('b', '-v', 'lo').splitlines()[2:], ['loop', '-v'])
+        self.assertEqual(self.invoke('d').splitlines()[2:], ['', ''])
+        self.assertEqual(self.invoke('dev', '--boot', '--uid', 'V1').splitlines()[2:], ['V1', '--boot'])
+        self.assertEqual(self.invoke('u', 'a b.bin').splitlines()[-1], str(self.root / 'a b.bin'))
+        self.assertEqual(self.invoke('t', 'up', 'app.bin', '--uid', UID).splitlines()[2:],
+                         [UID, str(self.root / 'app.bin')])
+        self.assertEqual(self.invoke('t', 'ua', '--cross', '--seconds=7', '--dap').splitlines()[2:],
+                         ['', '--cross', '7', '--dap'])
+        err = self.invoke('test', 'u', status=2)
+        for name in ('usb', 'uart', 'upgrade'):
+            self.assertIn(name, err)
+
+    def test_reject_before_dispatch(self):
+        for args in (['b', 'bad'], ['dev', '--bo'], ['dev', '--uid', ''], ['test', 'upgrade', 'app.bin'],
+                     ['test', 'upgrade', 'app.bin', '--uid', ' '], ['test', 'uart', '--seconds', '0'],
+                     ['cli', 'info\nfw update'], ['cli', 'fw', 'update'], ['cli', 'x' * 96],
+                     ['cli', '非ASCII'], ['log', 'a.uart', '--uid', 'V1'], ['update', '--boot', 'app.bin']):
+            with self.subTest(args=args):
+                self.invoke(*args, status=2)
+
+    def board(self, name, uid, interface='aicli'):
+        master, slave = os.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        usb = self.root / 'usb' / name
+        (usb / 'intf').mkdir(parents=True)
+        for attr, value in [('manufacturer', 'ailink'), ('idVendor', '1209'), ('idProduct', 'a152'),
+                            ('serial', uid), ('intf/interface', interface)]:
+            (usb / attr).write_text(value + '\n')
+        tty = self.root / 'tty' / name
+        tty.mkdir(parents=True)
+        (tty / 'device').symlink_to(usb / 'intf')
+        (self.root / 'dev').mkdir(exist_ok=True)
+        (self.root / 'dev' / name).symlink_to(os.ttyname(slave))
+        return master, slave
+
+    def exchange(self, master, args, transactions, status=0):
+        with self.start('cli', *args) as proc:
+            for command, reply in transactions:
+                self.assertTrue(select.select([master], [], [], 3)[0], 'missing command')
+                self.assertEqual(os.read(master, 512), (command + '\n').encode())
+                os.write(master, reply.encode())
+            out, err = proc.communicate(timeout=4)
+            self.assertEqual(proc.returncode, status, (out, err))
+            self.assertFalse(select.select([master], [], [], 0)[0], 'unexpected extra command')
+            self.assertFalse((self.root / '.venv').exists())
+            if status:
+                self.assertEqual(out, '')
+                self.assertTrue(err)
+                return err
+            self.assertEqual(err, '')
+            return out
+
+    def test_select_and_lock_control_port(self):
+        master, slave = self.board('ttyACM2', UID)
+        data, _ = self.board('ttyACM0', UID, 'UART1')
+        self.assertEqual(self.exchange(master, ['info'], [('info', INFO + '\r\n')]), INFO + '\n')
+        self.board('ttyACM5', 'B' * 32)
+        self.assertIn('--uid', self.invoke('cli', 'info', status=1))
+        out = self.exchange(master, ['gpio', 'get', '--uid', UID],
+                            [('info', INFO + '\r\n'), ('gpio get', 'OK dir=0x00 level=0x04\r\n')])
+        self.assertEqual(out, 'OK dir=0x00 level=0x04\n')
+        self.assertFalse(select.select([data], [], [], 0)[0])
+        fcntl.flock(slave, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.assertIn('busy', self.invoke('cli', '--uid', UID, 'stat', status=1))
+
+    def test_cli_checks_identity_before_driving_gpio(self):
+        master, _ = self.board('ttyACM2', UID)
+        args = ['gpio', 'out', 'G0', '1']
+        bad = INFO.replace(UID, 'B' * 32)
+        self.assertIn('identity', self.exchange(master, args, [('info', bad + '\n')], status=1))
+        self.assertEqual(self.exchange(master, args, [('info', INFO + '\n'), ('gpio out G0 1', 'OK\r\n')]), 'OK\n')
+
+    def test_cli_rejects_error_or_partial_reply(self):
+        master, _ = self.board('ttyACM2', UID)
+        for reply in ('ERR args\r\n', 'OK part'):
+            self.exchange(master, ['stat'], [('info', INFO + '\n'), ('stat', reply)], status=1)
 
     def test_log_tool_search(self):
-        with (TemporaryDirectory() as tmp, patch.dict(os.environ, {'PATH': tmp}, clear=True),
-              patch.object(prepare, 'GCC', Path(tmp) / 'toolchain')):
+        with (patch.dict(os.environ, {'PATH': str(self.root)}, clear=True),
+              patch.object(prepare, 'GCC', self.root / 'toolchain')):
             name = 'riscv64-unknown-elf-addr2line'
-            system = Path(tmp) / name
+            system = self.root / name
             bundled = prepare.GCC / 'bin' / name
             with self.assertRaisesRegex(FileNotFoundError, 'CROSS_COMPILE'):
                 dump.addr2line()
@@ -45,37 +154,3 @@ class Commands(unittest.TestCase):
             os.environ['CROSS_COMPILE'] = 'missing-'
             with self.assertRaisesRegex(FileNotFoundError, 'missing-addr2line'):
                 dump.addr2line()
-
-    def test_reject_before_dispatch(self):
-        for args in (['b', 'bad'], ['dev', '--bo'], ['dev', '--uid', ''], ['test', 'upgrade', 'app.bin'],
-                     ['test', 'upgrade', 'app.bin', '--uid', ' '], ['test', 'uart', '--seconds', '0'],
-                     ['cli', 'info\nfw update'], ['cli', 'fw', 'update'], ['log', 'a.uart', '--uid', 'V1'],
-                     ['test', 'u']):
-            with self.subTest(args=args), redirect_stderr(StringIO()) as err:
-                with self.assertRaises(SystemExit) as result:
-                    cli.parse(args)
-                self.assertEqual(result.exception.code, 2)
-                if args == ['test', 'u']:
-                    for candidate in ('usb', 'uart', 'upgrade'):
-                        self.assertIn(candidate, err.getvalue())
-
-    @patch('tools.host.device.serial.Serial')
-    @patch('tools.host.device.select')
-    def test_cli_checks_identity_before_driving_gpio(self, select, serial):
-        select.return_value.serial_number = 'A' * 32
-        port = serial.return_value.__enter__.return_value
-        valid = b'OK board=ailink-v2 uid=' + b'A' * 32 + b' build=0123456789abcdef\r\n'
-        port.readline.side_effect = [valid.replace(b'A', b'B'), valid, b'OK\r\n']
-        with self.assertRaisesRegex(RuntimeError, 'identity'):
-            device.command('A' * 32, 'gpio out G0 1')
-        port.write.assert_called_once_with(b'info\n')
-        self.assertEqual(device.command('A' * 32, 'gpio out G0 1'), 'OK')
-        select.assert_called_with('A' * 32, device.APP)
-        self.assertEqual(port.write.call_args_list[-2:], [call(b'info\n'), call(b'gpio out G0 1\n')])
-
-    def test_cli_rejects_error_or_partial_reply(self):
-        with patch('tools.host.device.serial.Serial') as port:
-            for reply in (b'ERR args\r\n', b'OK part', b''):
-                port.readline.return_value = reply
-                with self.subTest(reply=reply), self.assertRaises(RuntimeError):
-                    device.request(port, 'gpio get')
