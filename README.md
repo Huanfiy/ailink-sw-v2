@@ -4,7 +4,7 @@
 
 ailink 是面向嵌入式工程师的开源自动化调试工具。本仓提供 V2 固件和 Linux 主机工具。控制命令走独立的 `aicli` 口，不会混入目标板的串口数据。
 
-![ailink V2：if00 和 if02 连接两路 UART，if04 控制 GPIO，if06 提供 CMSIS-DAP v2 调试](docs/images/ailink.svg)
+![开发机通过 USB-C 连接 ailink V2：脚本经 if04 控制 8 路 GPIO，if00 和 if02 各提供一路 10 Mbaud 串口，GDB 经 if06 调试 SWD 目标](docs/images/ailink.svg)
 
 [硬件与引脚](https://github.com/Huanfiy/ailink-hw-v2#引脚与接线速查) · [构建与首刷](CONTRIBUTING.md) · [固件架构](docs/architecture.md) · [实板数据](docs/validation.md) · [CI](https://github.com/Huanfiy/ailink-sw-v2/actions/workflows/ci.yml)
 
@@ -33,8 +33,8 @@ ailink 是面向嵌入式工程师的开源自动化调试工具。本仓提供 
 
 目标信号为 **3.3 V**。共地；自供电目标不接 J2.2、J2.6 两个电源脚。
 
-- **双路 UART**：按图选数据口，TX 接对端 RX。USB HS 下两路已同时跑通 10 Mbaud 全双工。`stat` 显示 `usb=FS` 时可正常通信，不保证满速。
-- **SWD**：接 J2.8 SWCLK、J2.10 SWDIO 和 GND，勿并接另一只探针。选 CMSIS-DAP v2 / SWD；`./run.sh test dap` 仅读目标 DPIDR，不停核。见 [USB 权限与接线](CONTRIBUTING.md#swd)。
+- **双路 UART**：`if00` 对应 TX1/RX1，`if02` 对应 TX2/RX2。TX 接对端 RX。USB HS 下两路已同时跑通 10 Mbaud 全双工；`usb=FS` 时不保证满速。
+- **SWD**：接 J2.8 SWCLK、J2.10 SWDIO 和 GND，勿并接另一只探针。GDB 可通过 OpenOCD 使用 `if06` 的 CMSIS-DAP v2 接口。`./run.sh test dap` 仅读目标 DPIDR，不停核。见 [USB 权限与接线](CONTRIBUTING.md#swd)。
 
 ## 构建与升级
 
