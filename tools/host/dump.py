@@ -7,6 +7,7 @@ import re
 import struct
 import subprocess
 import sys
+import time
 import zlib
 
 from tools.build.images import verify_elf
@@ -60,6 +61,7 @@ def decode(raw):
     tool = os.environ.get('CROSS_COMPILE', 'riscv64-unknown-elf-') + 'addr2line'
     sites = call_sites(dump)
     trace = subprocess.check_output([tool, '-f', '-p', '-a', '-e', elf, *map(hex, sites)], text=True)
+    dump['trace'] = trace.splitlines()
     x = dump['regs']
     report = (f'{elf.stem} {dump["id"]} context={dump["context"]} stack={len(dump["stack"])} B\n'
               f'mcause={dump["mcause"]:#x} mdcause={dump["mdcause"]:#x} mtval={dump["mtval"]:#x} '
@@ -68,13 +70,20 @@ def decode(raw):
     return dump, report
 
 
+def run_dir():
+    path = Path('build/runs') / str(time.time_ns())
+    path.mkdir(parents=True)
+    print(f'UART0: {path}', flush=True)
+    return path
+
+
 def monitor(uid):
     import serial
-    from tools.host import dev, rom
+    from tools.host import rom
 
     with (rom.locked_port(uid) as (_, tty),
           serial.Serial(str(tty), 115200, timeout=0.12, exclusive=True) as port,
-          (dev.run_dir() / 'live.uart').open('wb') as log):
+          (run_dir() / 'live.uart').open('wb') as log):
         while True:
             data = port.read(4096)
             if not data:

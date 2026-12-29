@@ -8,6 +8,7 @@ from pathlib import Path
 import signal
 import subprocess
 import time
+from typing import NamedTuple
 
 import serial
 
@@ -90,33 +91,34 @@ def receive(port, marker, timeout=4):
     return bytes(data)
 
 
-def capture(port, fw, path, *, watchdog=False):
+class Startup(NamedTuple):
+    raw: bytes
+    reset_flags: int
+    fault: dict | None
+
+
+def capture(port, fw, path):
+    """Save the UART evidence first, then verify the Boot → jump → App sequence."""
     boot = f'BOOT {fw["boot"][0]} reset='.encode()
-    app = f'READY {fw["app"][0]}\r\n'.encode()
-    raw = receive(port, app, timeout=5)
+    ready = f'READY {fw["app"][0]}\r\n'.encode()
+    raw = receive(port, ready, timeout=5)
     path.write_bytes(raw)
-    decoded = None
+    fault = None
     if dump.MAGIC in raw:
-        decoded, report = dump.decode(raw)
+        fault, report = dump.decode(raw)
         path.with_suffix('.txt').write_text(report)
         print(report, end='')
-    if not watchdog:
-        if decoded or raw.count(boot) != 1 or b'BOOT jump\r\n' not in raw:
-            raise RuntimeError(f'unexpected startup: {raw[:180]!r}; see {path}')
-    else:
-        flags = raw.partition(boot)[2].split(b'\r\n', 1)[0]
-        if len(flags) != 8 or not int(flags, 16) & (1 << 16):
-            raise RuntimeError(f'no EWDG0 reset; see {path}')
-    if boot not in raw or app not in raw or raw.index(boot) > raw.index(app):
-        raise RuntimeError(f'missing expected Boot/READY identity; see {path}')
-    return raw, decoded
+    flags, _, body = raw.partition(boot)[2].partition(b'\r\n')
+    if raw.count(boot) != 1 or len(flags) != 8 or ready not in body.partition(b'BOOT jump\r\n')[2]:
+        raise RuntimeError(f'expected one Boot → jump → READY sequence; see {path}')
+    return Startup(raw, int(flags, 16), fault)
 
 
-def run_dir():
-    path = Path('build/runs') / str(time.time_ns())
-    path.mkdir(parents=True)
-    print(f'UART0: {path}', flush=True)
-    return path
+def normal_boot(port, fw, path):
+    startup = capture(port, fw, path)
+    if startup.fault:
+        raise RuntimeError(f'unexpected fault during startup; see {path}')
+    return startup.raw
 
 
 def main():
@@ -129,7 +131,7 @@ def main():
         with rom.isp(dev, tty, port) as (run, tmp):
             program(run, tmp, 'boot', fw['boot'][1], write=args.boot)
             program(run, tmp, 'app', fw['app'][1], write=True)
-        raw, _ = capture(port, fw, run_dir() / 'boot.uart')
+        raw = normal_boot(port, fw, dump.run_dir() / 'boot.uart')
         print(raw.decode(errors='replace'), end='')
 
 
