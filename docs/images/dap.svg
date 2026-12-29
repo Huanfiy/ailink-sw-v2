@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="338" viewBox="0 0 1200 338" role="img" aria-labelledby="title desc">
+  <title id="title">CMSIS-DAP 双缓冲：USB 回传与 SWD 执行重叠</title>
+  <desc id="desc">时间从左向右。执行请求 A 时可接收请求 B；回传 A 的应答时可执行 B。SWD 按顺序执行，USB IN 也按顺序回传。块宽仅示意相对时序。</desc>
+  <style>
+    svg { font-family: Inter, 'Segoe UI', 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei', sans-serif; fill: #eff4fc }
+    .line { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.6 }
+    .a { fill: #16393c; stroke: #53dcd8; stroke-width: 2 }
+    .b { fill: #1c304d; stroke: #88bcff; stroke-width: 2 }
+  </style>
+  <defs>
+    <path id="packet" d="M0 0h8m5 0h8m5 0h8" stroke="currentColor" stroke-width="18"/>
+    <path id="cycles" d="M0 8h8V-8h11V8h11V-8h11V8h11V-8h11V8h7" class="line" stroke="currentColor"/>
+  </defs>
+  <rect width="1200" height="338" rx="22" fill="#10141d"/>
+  <path d="M223 77h429M223 164h927M223 251h927" stroke="#324154" stroke-width="1.5" stroke-dasharray="5 6"/>
+  <g class="line" stroke="#a7b9d1">
+    <path d="M47 77h32m-9-9 9 9-9 9M79 251H47m9-9-9 9 9 9M43 174h8v-20h12v20h12v-20h8"/>
+  </g>
+  <g font-size="23" font-weight="600"><text x="103" y="85">USB OUT</text><text x="103" y="172">SWD</text><text x="103" y="259">USB IN</text></g>
+
+  <!-- The shaded window covers two different resources, not two simultaneous SWD requests. -->
+  <rect x="698" y="105" width="252" height="181" fill="#a8b8cd" opacity=".07"/>
+  <path d="M698 104v181m252-181v181" stroke="#7294b6" stroke-width="1.6" stroke-dasharray="5 5"/>
+  <path d="M698 95v-6q0-8 8-8h236q8 0 8 8v6" class="line" stroke="#b6c7db"/>
+  <text x="824" y="62" text-anchor="middle" font-weight="600" font-size="22">回传 A 时执行 B</text>
+
+  <g class="a"><rect x="223" y="50" width="158" height="54" rx="9"/><rect x="399" y="137" width="277" height="54" rx="9"/><rect x="698" y="224" width="252" height="54" rx="9"/></g>
+  <g class="b"><rect x="480" y="50" width="158" height="54" rx="9"/><rect x="698" y="137" width="252" height="54" rx="9"/><rect x="972" y="224" width="178" height="54" rx="9"/></g>
+  <g color="#53dcd8">
+    <use href="#packet" x="246" y="77"/><use href="#cycles" x="452" y="164"/><use href="#packet" x="767" y="251"/>
+  </g>
+  <g color="#88bcff">
+    <use href="#packet" x="503" y="77"/><use href="#cycles" x="741" y="164"/><use href="#packet" x="1004" y="251"/>
+  </g>
+  <g font-weight="600" font-size="22">
+    <g fill="#8aebe4"><text x="296" y="85">请求 A</text><text x="552" y="172">执行 A</text><text x="818" y="259">应答 A</text></g>
+    <g fill="#a7ceff"><text x="553" y="85">请求 B</text><text x="836" y="172">执行 B</text><text x="1056" y="259">应答 B</text></g>
+  </g>
+  <text x="101" y="316" fill="#a8b8cd" font-size="19">相对时间</text>
+  <path d="M223 309h927m-9-7 9 7-9 7" class="line" stroke="#7589a4"/>
+</svg>

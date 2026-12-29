@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="414" viewBox="0 0 1200 414" role="img" aria-labelledby="title desc">
+  <title id="title">复位后的启动选择与 XPI0 分区</title>
+  <desc id="desc">BOOT1 为低时，BOOT0 高电平进入 ROM UART0 ISP，低电平进入常驻 Boot。收到升级请求、上次试启动失败或镜像无效时，Boot 枚举单 CDC 等待传包；否则启动 App，由 App 确认就绪。1 MiB Flash 中 Boot 占前八分之一，余下为单槽 App。</desc>
+  <style>
+    svg { font-family: Inter, 'Segoe UI', 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei', sans-serif; fill: #eff4fc }
+    .label { font-size: 25px; font-weight: 700 }
+    .sub { font-size: 20px; fill: #a8b8cd }
+    .mono { font: 19px 'SFMono-Regular', Consolas, 'DejaVu Sans Mono', monospace; fill: #b1c2d7 }
+    .line { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.7 }
+  </style>
+  <rect width="1200" height="414" rx="22" fill="#10141d"/>
+
+  <!-- Reset straps. The upper route bypasses both flash images. -->
+  <g class="line" stroke="#8fa3be">
+    <path d="M125 134h23q20 0 20-20V89q0-20 20-20h148m-9-8 9 8-9 8M148 134q20 0 20 20v28q0 20 20 20h148m-9-8 9 8-9 8"/>
+    <circle cx="148" cy="134" r="4" fill="#8fa3be" stroke="none"/>
+    <circle cx="86" cy="134" r="38" fill="#1b2432"/>
+    <path stroke="#eff4fc" stroke-width="3.5" d="M70 127a17 17 0 1 1 0 15m0-28v13h13"/>
+  </g>
+  <text x="86" y="206" text-anchor="middle" class="label">复位</text>
+  <text x="86" y="236" text-anchor="middle" class="mono">BOOT1 = 0</text>
+  <g class="mono" text-anchor="middle"><text x="252" y="54">BOOT0 = 1</text><text x="252" y="187">BOOT0 = 0</text></g>
+  <g class="line" transform="translate(386 69)" stroke="#88bcff">
+    <rect x="-22" y="-22" width="44" height="44" rx="6" fill="#192b41"/>
+    <path d="M-12-22v-7M0-22v-7M12-22v-7M-12 22v7M0 22v7M12 22v7M-22-12h-7M-22 0h-7M-22 12h-7M22-12h7M22 0h7M22 12h7M-11-8l8 8-8 8M2 8h9"/>
+  </g>
+  <text x="433" y="65" class="label">ROM ISP</text><text x="433" y="95" class="sub">J6 · UART0</text>
+  <g transform="translate(386 202)" class="line" stroke="#f3bf72">
+    <path d="M0-29q13 9 25 9v18q0 21-25 33Q-25 19-25-2v-18q12 0 25-9z" fill="#2c261f"/>
+    <path d="M-11 0l8 8L12-8" stroke-width="3.6"/>
+  </g>
+  <text x="433" y="197" class="label">Boot</text><text x="433" y="227" class="sub">启动判定</text>
+
+  <!-- Only a normal trial jumps into App. Recovery stays in Boot. -->
+  <g class="line">
+    <path stroke="#53dcd8" d="M531 202h25q20 0 20-20V89q0-20 20-20h152m-9-8 9 8-9 8"/>
+    <path stroke="#f3bf72" d="M556 202h366m-9-8 9 8-9 8"/>
+    <circle cx="556" cy="202" r="5" fill="#eff4fc"/>
+    <g stroke="#53dcd8">
+      <path d="M778 51l29 18-29 18z" fill="#22504e"/>
+      <path d="M968 69h70m-9-8 9 8-9 8"/>
+      <circle cx="1081" cy="69" r="22" fill="#173737"/><path d="M1070 69l8 8 14-16" stroke-width="3.6"/>
+    </g>
+    <g transform="translate(968 202)" stroke="#f3bf72">
+      <path d="M0-24V7m-10-10L0 7 10-3M-20 6v10q0 4 4 4h32q4 0 4-4V6"/>
+    </g>
+  </g>
+  <text x="670" y="53" text-anchor="middle" font-size="20" fill="#53dcd8">正常启动</text>
+  <text x="829" y="77" class="label">App 试启动</text>
+  <text x="1118" y="77" class="label">就绪</text>
+  <g text-anchor="middle" font-size="20" fill="#f3bf72">
+    <text x="756" y="158">请求升级、镜像无效</text><text x="756" y="186">或上次试启动失败</text>
+  </g>
+  <text x="1008" y="197" class="label">Boot CDC</text><text x="1008" y="227" class="sub">等待传包</text>
+
+  <!-- XPI0: 1088 units = 1024 KiB. The 136-unit Boot region is exactly 1/8. -->
+  <path d="M40 264h1120" stroke="#2b3646" stroke-width="1.5"/>
+  <path d="M192 290H66q-10 0-10 10v41q0 10 10 10h126z" fill="#372b1f" stroke="#be8a48" stroke-width="2"/>
+  <path d="M192 290h942q10 0 10 10v41q0 10-10 10H192z" fill="#143437" stroke="#399698" stroke-width="2"/>
+  <g text-anchor="middle">
+    <text x="124" y="315" font-size="21" font-weight="700" fill="#f3bf72">Boot</text><text x="124" y="339" font-size="18" fill="#ecd2a5">128 KiB</text>
+    <text x="668" y="329" font-size="24" font-weight="600" fill="#70e0d7">App · 896 KiB · USB 可写</text>
+  </g>
+  <path d="M56 355v12m136-12v12m952-12v12" stroke="#8196ad" stroke-width="2"/>
+  <g class="mono"><text x="55" y="389">0x80000000</text><text x="191" y="389">0x80020000</text><text x="1145" y="389" text-anchor="end">0x80100000</text></g>
+</svg>

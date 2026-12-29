@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="414" viewBox="0 0 1200 414" role="img" aria-labelledby="title desc">
+  <title id="title">USB 升级：同一 UID 两次重枚举，最后提交 App 头页</title>
+  <desc id="desc">主机在 App if04 发送 fw update，再从 Boot if00 用 YMODEM-1K 上传。Boot 验过文件长度和新镜像头才擦首扇区，先写载荷并回读，协议收尾和载荷 CRC32 均通过后才写 256 B 头页。主机回到同 UID 的 App if04，用 info 核对构建 ID。</desc>
+  <style>
+    svg { font-family: Inter, 'Segoe UI', 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei', sans-serif; fill: #eff4fc }
+    .label { font-size: 25px; font-weight: 700 }
+    .sub { font-size: 20px; fill: #afbed1 }
+    .line { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.6 }
+  </style>
+  <defs>
+    <g id="pages" stroke="#10141d" stroke-width="3">
+      <path d="M80 0v46M115 0v46M150 0v46M185 0v46M220 0v46"/>
+    </g>
+    <path id="empty" d="M3 2H33V44H3Z" class="line" stroke="#91a1b7" stroke-dasharray="4 5"/>
+    <path id="payload" d="M45 0h208v46H45z" fill="#297e81"/>
+  </defs>
+  <rect width="1200" height="414" rx="22" fill="#10141d"/>
+  <!-- USB identity stays stable across both re-enumerations. -->
+  <g class="line" stroke="#5e718a" stroke-width="2">
+    <path d="M79 63v-9q0-12 12-12h414m190 0h414q12 0 12 12v9"/>
+    <circle cx="79" cy="66" r="3" fill="#8799b0"/><circle cx="1121" cy="66" r="3" fill="#8799b0"/>
+  </g>
+  <g transform="translate(545 42)" stroke="#c7d3e2" class="line"><path d="M-6 4h-3a7 7 0 0 1 0-14h11a7 7 0 0 1 7 7M6-4h3a7 7 0 0 1 0 14H-2a7 7 0 0 1-7-7M-3 0h6"/></g>
+  <text x="582" y="49" font-size="21" fill="#c7d3e2">同一 UID</text>
+  <g class="line" stroke="#b9a4ff" transform="translate(90 129)">
+    <rect x="-32" y="-26" width="64" height="52" rx="8" fill="#241f36"/>
+    <path d="M-32-11h64M-18-18h1m6 0h1M-16-1l9 8-9 8M0 15h15"/>
+  </g>
+  <text x="146" y="124" class="label">App · if04</text><text x="146" y="155" class="sub">fw update</text>
+  <g class="line" stroke="#8da3be">
+    <path d="M307 132h144m-10-9 10 9-10 9M754 132h144m-10-9 10 9-10 9"/>
+  </g>
+  <g class="sub" text-anchor="middle"><text x="379" y="115">重枚举</text><text x="826" y="115">重枚举</text></g>
+  <g class="line" stroke="#f3bf72" transform="translate(510 129)">
+    <path d="M-18-32H8l16 16v42q0 6-6 6h-36q-6 0-6-6v-52q0-6 6-6z" fill="#32291e"/>
+    <path d="M8-32v16h16M0-7v26m-10-10L0 19 10 9"/>
+  </g>
+  <text x="561" y="124" class="label" fill="#f3bf72">Boot · if00</text><text x="561" y="155" class="sub">YMODEM-1K</text>
+  <g class="line" stroke="#53dcd8" transform="translate(957 129)">
+    <circle r="28" fill="#143437"/><path d="M-13 0l9 10 19-21" stroke-width="4"/>
+  </g>
+  <text x="1006" y="124" class="label">App · if04</text><text x="1006" y="155" class="sub">info 核对构建 ID</text>
+
+  <!-- Zoom into the App slot. The page drawings show order, not scale. -->
+  <path d="M600 175v21m-7-7 7 7 7-7" stroke="#f3bf72" class="line"/>
+  <rect x="30" y="207" width="1140" height="181" rx="15" fill="#161e29" stroke="#344358" stroke-width="1.7"/>
+  <text x="600" y="244" text-anchor="middle" font-size="21" font-weight="600" fill="#c3cfdd">App 槽写入顺序</text>
+  <g transform="translate(92 267)">
+    <use href="#empty"/>
+    <path d="M45 0h208v46H45z" fill="#344254"/>
+    <path d="M45 0h68v46H45z" fill="#202b3a"/>
+    <use href="#pages"/>
+    <path class="line" stroke="#a1adc0" d="M11 16l14 14m0-14L11 30"/>
+  </g>
+  <g transform="translate(474 267)">
+    <use href="#empty"/><use href="#payload"/><use href="#pages"/>
+    <path d="M56 24h180m-8-7 8 7-8 7" class="line" stroke="#97eee5"/>
+  </g>
+  <g transform="translate(855 267)">
+    <rect width="36" height="46" rx="4" fill="#f3bf72"/>
+    <path d="M8 23l7 7 13-15" class="line" stroke="#462f15" stroke-width="3.5"/>
+    <use href="#payload"/><use href="#pages"/>
+  </g>
+  <path d="M375 290h67m-9-8 9 8-9 8M757 290h67m-9-8 9 8-9 8" class="line" stroke="#8296b0"/>
+  <g text-anchor="middle" font-size="22">
+    <text x="218" y="357">擦首扇区，旧头失效</text>
+    <text x="600" y="357">写载荷，逐页回读</text>
+    <text x="982" y="357" fill="#f3bf72" font-weight="600">最后写入 256 B 头页</text>
+  </g>
+</svg>

@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="392" viewBox="0 0 1200 392" role="img" aria-labelledby="title desc">
+  <title id="title">每路串口桥的全双工数据流与反压</title>
+  <desc id="desc">主机经 USB OUT 写入 16 个槽，由 TX DMA 发往 UART。反向数据经 RX DMA 进入 16 KiB 环形缓冲，复制到独立 IN 缓冲后送主机。IN 忙且 RX 积压达到 4 KiB 时暂停本路 OUT，低于 2 KiB 恢复，外部 UART 不会自动停发。</desc>
+  <style>
+    svg { font-family: Inter, 'Segoe UI', 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei', sans-serif; fill: #eff4fc }
+    .label { font-size: 24px; font-weight: 700 }
+    .line { fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round }
+    .tx { color: #53dcd8 }
+    .rx { color: #88bcff }
+  </style>
+  <defs>
+    <rect id="slot" width="22" height="43" rx="4"/>
+    <g id="four"><use href="#slot"/><use href="#slot" x="28"/><use href="#slot" x="56"/><use href="#slot" x="84"/></g>
+    <g id="terminal" class="line" stroke="#b6c7dd">
+      <rect x="-43" y="-32" width="86" height="57" rx="7" fill="#172130"/>
+      <path d="M0 25v14m-22 0h44"/>
+      <path d="M-22-17l14 12-14 12M0 7h20" stroke="#53dcd8" stroke-width="4"/>
+    </g>
+  </defs>
+  <rect width="1200" height="392" rx="22" fill="#10141d"/>
+  <use href="#terminal" x="103" y="166"/>
+  <text x="103" y="245" text-anchor="middle" class="label">USB 主机</text>
+  <g transform="translate(1097 171)" class="line" stroke-width="3.6">
+    <path d="M-50-26h14v19h21v-19h28v19h19v-19h18" stroke="#53dcd8"/>
+    <path d="M-50 9h23v19h16V9H4v19h28V9h18" stroke="#88bcff"/>
+  </g>
+  <text x="1097" y="245" text-anchor="middle" class="label">UART</text>
+
+  <!-- Each rectangle is one OUT slot. DMA owns submitted slots until completion. -->
+  <g class="tx">
+    <g class="line" stroke="currentColor">
+      <path d="M103 113v-6q0-23 23-23h132m42 0h56m-10-9 10 9-10 9"/>
+      <path d="M840 84h234q23 0 23 23v16m-9-10 9 10 9-10"/>
+    </g>
+    <g fill="currentColor" text-anchor="middle" font-size="22" font-weight="600">
+      <text x="212" y="62">USB OUT</text><text x="960" y="62">TX DMA</text>
+    </g>
+    <g transform="translate(379 62.5)">
+      <g fill="#3cbdbd"><use href="#four"/><use href="#four" x="112"/><use href="#slot" x="224"/></g>
+      <g fill="#1b333c" stroke="#44777f" stroke-width="1.6"><use href="#slot" x="252"/><use href="#slot" x="280"/><use href="#slot" x="308"/><use href="#four" x="336"/></g>
+    </g>
+  </g>
+  <text x="600" y="43" class="label" text-anchor="middle">16 个 OUT 槽</text>
+
+  <!-- Only the local OUT endpoint is gated. The RX DMA keeps running. -->
+  <g class="line" stroke="#f3bf72">
+    <circle cx="279" cy="84" r="20" fill="#342a20"/>
+    <path d="M274 77v14m10-14v14" stroke-width="4"/>
+    <path d="M279 108v55q0 19 19 19h43m422 0h37q19 0 19 19v10" stroke-width="2.2" stroke-dasharray="6 7"/>
+    <path d="M272 122l7-9 7 9" stroke-width="2.3"/>
+    <circle cx="819" cy="213" r="3" fill="#f3bf72"/>
+  </g>
+  <g text-anchor="middle"><text x="552" y="165" font-size="20" fill="#b9c5d6">IN 受阻时，按 RX 积压量控制 OUT</text>
+    <text x="552" y="203" font-size="23" font-weight="600" fill="#f3bf72">≥ 4 KiB 暂停　·　&lt; 2 KiB 恢复</text>
+  </g>
+
+  <!-- Independent IN buffer and continuous RX ring. -->
+  <g class="rx">
+    <g class="line" stroke="currentColor">
+      <path d="M1097 269v3q0 19-19 19H895m10-9-10 9 10 9M746 291H544m10-9-10 9 10 9M354 291H123q-20 0-20-20v-6m-9 10 9-10 9 10"/>
+    </g>
+    <g text-anchor="middle" font-size="22" font-weight="600" fill="currentColor">
+      <text x="986" y="271">RX DMA</text><text x="646" y="271">按包复制</text><text x="238" y="271">USB IN</text>
+    </g>
+    <rect x="379" y="266" width="142" height="50" rx="8" fill="#192d42" stroke="#5f94c9" stroke-width="2"/>
+    <path d="M393 291h89" stroke="currentColor" stroke-width="24" stroke-dasharray="10 5"/>
+    <g transform="translate(819 291)">
+      <circle r="48" stroke="#30475f" stroke-width="15" fill="#121d2b"/>
+      <circle r="48" stroke="currentColor" stroke-width="15" fill="none" stroke-dasharray="188.5 302" transform="rotate(-90)"/>
+      <path d="M0-57v18M28-28l13-13M39 0h18M28 28l13 13M0 39v18M-28 28l-13 13M-39 0h-18M-28-28l-13-13" stroke="#10141d" stroke-width="3"/>
+      <text y="7" text-anchor="middle" font-size="19" font-weight="600">16 KiB</text>
+    </g>
+  </g>
+  <g text-anchor="middle" font-size="21" fill="#b9c5d6">
+    <text x="450" y="351">独立 IN 缓冲</text><text x="819" y="376">RX 环形缓冲</text>
+  </g>
+</svg>
