@@ -10,7 +10,7 @@ from tools.build.prepare import RTT, SDK, cross_tool
 
 mode = ARGUMENTS.get('mode', 'release')
 out = Path('build') / mode
-rtt = Path(os.environ.get('RTT_ROOT', RTT)).expanduser().resolve()
+rtt = Path(os.environ.get('RTT_ROOT') or RTT).expanduser().resolve()
 startup = rtt / 'bsp/hpmicro/hpm5301evklite/startup/HPM5301'
 cpu = rtt / 'libcpu/risc-v/common'
 sdk = SDK

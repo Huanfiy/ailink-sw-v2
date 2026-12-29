@@ -16,7 +16,7 @@ sudo apt install python3-venv build-essential git curl unzip
 
 - Python 3.10+。首次执行按 [requirements.txt](requirements.txt) 建立项目虚拟环境。`test` 等价于 `test offline`，覆盖主机入口、镜像、YMODEM、aicli 和 DAP 边界。
 - 首次构建将 [GCC 10.2.0](https://github.com/RT-Thread/toolchains-ci/releases/tag/v1.4)（压缩包约 460 MB）、RT-Thread v5.2.2 所需目录和 HPM SDK 拉到 `packages/`，校验依据在 [prepare.py](tools/build/prepare.py)。不需要硬件仓、V1 源码或系统 SCons。
-- 复用本机依赖时，设 `RTT_ROOT` 为对应 RT-Thread 源码根目录，`CROSS_COMPILE` 为编译器前缀（如 `riscv64-unknown-elf-`，要求 GCC 10.2.0、`rv32imafc/ilp32f`、newlib-nano、nosys）。两个变量可独立设置。转储解码使用同一前缀的 `addr2line`。
+- 复用本机依赖时，设 `RTT_ROOT` 为对应 RT-Thread 源码根目录，`CROSS_COMPILE` 为编译器前缀（如 `riscv64-unknown-elf-`，要求 GCC 10.2.0、`rv32imafc/ilp32f`、newlib-nano、nosys）。两个变量可独立设置，空值等同于未设置。
 - `build/<模式>/` 包含 `boot.bin`、带镜像头的 `app.bin`、ELF、MAP 和 `images.json`。清单含载入地址、入口、长度、构建 ID、SHA-256。`build -v` 显示编译命令。默认 `SOURCE_DATE_EPOCH=0`，版本看 `cli info`，不看 RT-Thread 横幅日期。
 
 ## 按改动选择实板测试

@@ -14,7 +14,7 @@ HPM = PACKAGES / 'HPMicro_Manufacturing_Tool_v0.7.0'
 
 
 def cross_tool(name):
-    prefix = os.environ.get('CROSS_COMPILE', str(GCC / 'bin/riscv64-unknown-elf-'))
+    prefix = os.environ.get('CROSS_COMPILE') or str(GCC / 'bin/riscv64-unknown-elf-')
     return prefix + name
 
 
@@ -38,7 +38,7 @@ def archive(dest, url, digest):
 
 
 def rt_thread():
-    if 'RTT_ROOT' in os.environ or RTT.is_dir():
+    if os.environ.get('RTT_ROOT') or RTT.is_dir():
         return
     print(f'Fetching {RTT.name} …', file=sys.stderr, flush=True)
     PACKAGES.mkdir(exist_ok=True)
@@ -56,7 +56,7 @@ def rt_thread():
 
 
 def build(mode, verbose=False):
-    if 'CROSS_COMPILE' not in os.environ:
+    if not os.environ.get('CROSS_COMPILE'):
         archive(GCC, f'https://github.com/RT-Thread/toolchains-ci/releases/download/v1.4/{GCC.name}.tar.gz',
                 'bd857242b7c64b1a98c56b35bc801864ac4205d03f383c7010a90c5d0bb9549a')
     rt_thread()
