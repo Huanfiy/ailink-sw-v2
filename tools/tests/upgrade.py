@@ -74,8 +74,10 @@ def corrupt_payload(port, data):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('image', type=Path)
-    parser.add_argument('--uid', help='V2 USB serial number')
+    parser.add_argument('--uid', required=True, help='dedicated V2 test board serial; its App will be erased')
     args = parser.parse_args()
+    if not args.uid:
+        parser.error('--uid must not be empty')
     data = args.image.read_bytes()
     update.validate(data)
     if len(data) <= 1024 or not shutil.which('sb'):

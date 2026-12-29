@@ -4,7 +4,7 @@ import struct
 import time
 from contextlib import contextmanager
 
-from tools.host.dap import CTRL_STAT, SELECT, POWER, CSW, TAR, DRW
+from tools.tests.dap import CTRL_STAT, SELECT, POWER, CSW, TAR, DRW
 
 DHCSR, DCRSR, DCRDR = 0xe000edf0, 0xe000edf4, 0xe000edf8
 KEY, HALT, READY = 0xa05f0000, 1 << 17, 1 << 16

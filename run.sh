@@ -10,8 +10,8 @@ usage() {
     echo '       ./run.sh update <app.bin> [--uid V2_SERIAL]   # USB only, never uses J6'
     echo '       ./run.sh test offline               # native C + Python, no hardware'
     echo '       ./run.sh test rom [--uid V1_SERIAL]  # resets V2; ROM probe only'
-    echo '       ./run.sh test m1 [--uid V1_SERIAL]   # resets and faults installed Debug App'
-    echo '       ./run.sh test m2 <app.bin> [--uid V2_SERIAL]  # interrupts and rewrites App over USB'
+    echo '       ./run.sh test fault [--uid V1_SERIAL]  # resets and injects faults into installed Debug App'
+    echo '       ./run.sh test upgrade <app.bin> --uid V2_SERIAL  # destructive: interrupts and rewrites App over USB'
     echo '       ./run.sh test usb [--uid V2_SERIAL]   # verify live BOS and MS OS 2.0 descriptors'
     echo '       ./run.sh test dap [--uid V2_SERIAL] [--seconds N] [--halt-test]  # read-only unless --halt-test'
     echo '       ./run.sh test gpio [--uid V2_SERIAL] [--paired]  # drives G0-G7; disconnect loads first'
@@ -35,15 +35,32 @@ fetch() (
     mv -T "$tmp/$name" "packages/$name"
 )
 
+resolve() {
+    local prefix=$1 name matches=()
+    shift
+    for name; do
+        if [[ $name == "$prefix"* ]]; then matches+=("$name"); fi
+    done
+    case ${#matches[@]} in
+        1) echo "${matches[0]}" ;;
+        0) usage >&2; return 2 ;;
+        *) echo "Ambiguous '$prefix': ${matches[*]}" >&2; return 2 ;;
+    esac
+}
+
 case ${1:-help} in
     help|-h|--help) usage; exit 0 ;;
 esac
-actions=()
-for name in build dev log update test; do
-    if [[ $name == "$1"* ]]; then actions+=("$name"); fi
-done
-if (( ${#actions[@]} != 1 )); then usage >&2; exit 2; fi
+action=$(resolve "$1" build dev log update test)
 shift
+if [[ $action == test ]]; then
+    case ${1:-} in
+        help|-h|--help) usage; exit 0 ;;
+        '') usage >&2; exit 2 ;;
+    esac
+    action=$(resolve "$1" offline rom fault upgrade usb dap gpio uart)
+    shift
+fi
 
 if [[ ! -x .venv/bin/python ]]; then python3 -m venv .venv; fi
 if [[ ! -f .venv/.deps || requirements.txt -nt .venv/.deps ]]; then
@@ -51,7 +68,7 @@ if [[ ! -f .venv/.deps || requirements.txt -nt .venv/.deps ]]; then
     touch .venv/.deps
 fi
 
-case ${actions[0]} in
+case $action in
     build)
         if (( $# > 1 )) || [[ ${1:-release} != @(release|debug|loop) ]]; then usage >&2; exit 2; fi
         fetch rtt-pkg-hpm-sdk-1.10.0 \
@@ -59,29 +76,18 @@ case ${actions[0]} in
             7552d7b7354c804468e7597c5e2796371bbbd1e692933f85afa8fef183e1fed6
         exec .venv/bin/scons -Q -j"$(nproc)" mode="${1:-release}"
         ;;
-    log) exec .venv/bin/python -m tools.host.dump "$@" ;;
-    update) exec .venv/bin/python -m tools.host.update "$@" ;;
-    test|dev)
-        module=tools.host.dev
-        if [[ ${actions[0]} == test ]]; then
-            case ${1:-} in
-                offline) shift; exec .venv/bin/python -m tools.tests.offline "$@" ;;
-                rom) module=tools.host.rom; shift ;;
-                m1) shift; ./run.sh build debug; exec .venv/bin/python -m tools.host.m1 "$@" ;;
-                m2) shift; exec .venv/bin/python -m tools.host.m2 "$@" ;;
-                usb) shift; exec .venv/bin/python -m tools.host.usb_device "$@" ;;
-                dap) shift; exec .venv/bin/python -m tools.host.dap "$@" ;;
-                gpio) shift; exec .venv/bin/python -m tools.host.gpio "$@" ;;
-                uart) shift; exec .venv/bin/python -m tools.host.m4 "$@" ;;
-                *) usage >&2; exit 2 ;;
-            esac
-        else
-            ./run.sh build debug
-        fi
+    log) module=tools.host.dump ;;
+    dev|update|rom) module=tools.host.$action ;;
+    *) module=tools.tests.$action ;;
+esac
+
+if [[ ${1:-} != @(-h|--help) ]]; then
+    if [[ $action == dev || $action == fault ]]; then ./run.sh build debug; fi
+    if [[ $action == dev || $action == rom ]]; then
         name=HPMicro_Manufacturing_Tool_v0.7.0
         fetch "$name" "https://github.com/hpmicro/hpm_manufacturing_tool/releases/download/v0.7.0/$name.tar.gz" \
             6d87224d594336537a1dc4265b97e112de0078bef7a9157a0f1d368bd98846da
         export HPM_CMD="$PWD/packages/$name/hpm_manufacturing_cmd"
-        exec .venv/bin/python -m "$module" "$@"
-        ;;
-esac
+    fi
+fi
+exec .venv/bin/python -m "$module" "$@"

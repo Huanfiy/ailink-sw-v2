@@ -1,4 +1,4 @@
-"""Exercise installed Debug images over J6. Does not program flash."""
+"""Reset V2 and inject five faults over J6. Requires matching Debug firmware; never writes Flash."""
 
 import argparse
 import signal

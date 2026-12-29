@@ -6,7 +6,7 @@ import time
 
 import usb.util
 
-from tools.host.usb_device import device
+from tools.tests.usb import device
 
 DPIDR = 0x6BA02477
 # DAP_Transfer encodes A[3:2] and APnDP. read() adds RnW.
@@ -103,7 +103,7 @@ class Probe:
             if chip & 0xfff not in (0x450, 0x480, 0x483):
                 raise RuntimeError('unrecognized STM32H7 device ID')
             if halt_test:
-                from tools.host.h7 import exercise
+                from tools.tests.h7 import exercise
                 exercise(self, chip)
             if seconds:
                 self.command(0x11, struct.pack('<I', 8000000), b'\0')

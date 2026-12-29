@@ -10,7 +10,8 @@ import time
 import serial
 from serial.tools.list_ports import comports
 
-from tools.host import dap, update
+from tools.host import update
+from tools.tests import dap
 
 RATE = 10_000_000
 ERRORS = ('overflow', 'overrun', 'parity', 'framing', 'break', 'dma_err', 'usb_err', 'cfg_err')
