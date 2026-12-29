@@ -1,0 +1,24 @@
+name: 报告问题
+description: 固件、主机工具或构建异常
+labels: [bug]
+body:
+  - type: textarea
+    id: environment
+    attributes:
+      label: 环境
+      description: 操作系统、提交或构建 ID。实板问题请注明板型、接线、USB 速率和目标是否自供电。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 如何复现？
+      description: 最短步骤、执行的命令、预期与实际结果。不要为复现而擦写设备。
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 相关输出
+      description: 可附错误片段或 cli stat 输出。请隐去 UID、私有路径和目标数据，不要上传原始转储或固件。
+      render: text
