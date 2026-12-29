@@ -1,8 +1,5 @@
 """Reset V2 and inject five faults over J6. Requires matching Debug firmware; never writes Flash."""
 
-import argparse
-import signal
-import subprocess
 import time
 
 from tools.host import dev, dump, rom
@@ -37,12 +34,9 @@ def exercise(port, fw, path, kind, command):
     print(f'{kind}: EWDG0 → READY in {time.monotonic() - begin:.2f}s', flush=True)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--uid', help='V1 USB serial number')
-    args = parser.parse_args()
+def check(uid):
     fw, out = dev.images(), dump.run_dir()
-    with rom.board(args.uid) as (v1, tty), dev.monitor_port(tty) as port:
+    with rom.board(uid) as (v1, tty), dev.monitor_port(tty) as port:
         for i in range(10):
             rom.reset(v1, False, port)
             dev.normal_boot(port, fw, out / f'boot-{i:02d}.uart')
@@ -57,11 +51,3 @@ def main():
         if port.read(1) or dev.receive(port, b'BOOT ', timeout=2.5):
             raise RuntimeError('unexpected output after recovery')
         print('Normal startup restored; stable past watchdog timeout')
-
-
-if __name__ == '__main__':
-    signal.signal(signal.SIGTERM, signal.default_int_handler)
-    try:
-        main()
-    except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
-        raise SystemExit(str(exc)) from exc

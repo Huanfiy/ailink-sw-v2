@@ -1,6 +1,5 @@
 """Exercise V2 CDC bridges on Linux (internal loop image, or --cross with two TX/RX jumpers)."""
 
-import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import random
@@ -206,31 +205,16 @@ def gating(cli, streams, cross):
               f'stop-read drop={delta(stalled, before, "drop")}, recovered', flush=True)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--uid', help='V2 USB serial')
-    parser.add_argument('--cross', action='store_true', help='normal image with TX1→RX2 and TX2→RX1')
-    parser.add_argument('--seconds', type=int, default=60, help='seconds at nominal line rate')
-    parser.add_argument('--dap', action='store_true', help='also stress DPIDR reads on a connected SWD target')
-    args = parser.parse_args()
-    if args.seconds < 1:
-        parser.error('--seconds must be positive')
-    ctrl = device.select(args.uid, device.APP)
+def check(uid, cross, seconds, dap):
+    ctrl = device.select(uid, device.APP)
     uid = ctrl.serial_number
     with device.console(ctrl) as (cli, build), ExitStack() as stack:
         summary = stat(cli)
-        if summary['usb'] != 'HS' or summary['loop'] != (0 if args.cross else 3):
+        if summary['usb'] != 'HS' or summary['loop'] != (0 if cross else 3):
             raise RuntimeError(f'need HS and matching loop/cross firmware before driving UARTs: {summary}')
-        print(f'{uid}: App {build}, {"external cross" if args.cross else "internal loop"}', flush=True)
+        print(f'{uid}: App {build}, {"external cross" if cross else "internal loop"}', flush=True)
         streams = [stack.enter_context(serial.Serial(path, 115200, timeout=2, write_timeout=3, exclusive=True))
                    for path in device.uart_ports(ctrl)]
-        packets(cli, streams, args.cross)
-        load(cli, streams, args.cross, args.seconds, uid if args.dap else None)
-        gating(cli, streams, args.cross)
-
-
-if __name__ == '__main__':
-    try:
-        main()
-    except (OSError, RuntimeError, ValueError, KeyError) as exc:
-        raise SystemExit(str(exc)) from exc
+        packets(cli, streams, cross)
+        load(cli, streams, cross, seconds, uid if dap else None)
+        gating(cli, streams, cross)

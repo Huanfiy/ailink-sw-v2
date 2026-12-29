@@ -1,6 +1,5 @@
 """Read the actual V2 App descriptors on Linux, without changing the USB configuration."""
 
-import argparse
 import struct
 from uuid import UUID
 
@@ -51,12 +50,3 @@ def check(uid):
         print(f'{dev.serial_number}: {dev.product}, if04=aicli; '
               f'BOS {len(bos)} B, MS OS 2.0 {len(ms)} B byte-exact; '
               f'3 CDC + WinUSB MI_06, bulk MPS {mps} B')
-
-
-if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--uid', help='V2 USB serial')
-    try:
-        check(parser.parse_args().uid)
-    except (OSError, RuntimeError, ValueError) as exc:
-        raise SystemExit(str(exc)) from exc

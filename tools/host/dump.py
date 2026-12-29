@@ -1,7 +1,5 @@
 """Decode a raw UART0 capture with its exact archived RV32 ELF."""
 
-import argparse
-import os
 from pathlib import Path
 import re
 import struct
@@ -11,6 +9,7 @@ import time
 import zlib
 
 from tools.build.images import verify_elf
+from tools.build.prepare import cross_tool
 
 HEADER = struct.Struct('<4sHH16s5I32I16sI')
 MAGIC = b'ALD1'
@@ -58,7 +57,7 @@ def decode(raw):
         raise ValueError(f'no unique ELF for {dump["id"]}')
     elf = candidates[0]
     verify_elf(elf, dump['id'])
-    tool = os.environ.get('CROSS_COMPILE', 'riscv64-unknown-elf-') + 'addr2line'
+    tool = cross_tool('addr2line')
     sites = call_sites(dump)
     trace = subprocess.check_output([tool, '-f', '-p', '-a', '-e', elf, *map(hex, sites)], text=True)
     dump['trace'] = trace.splitlines()
@@ -103,20 +102,3 @@ def monitor(uid):
                     print(report, end='', flush=True)
                 except (ValueError, OSError, subprocess.SubprocessError) as exc:
                     print(f'{log.name}: {exc}', file=sys.stderr)
-
-
-if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('capture', type=Path, nargs='?')
-    parser.add_argument('--uid', help='V1 USB serial number for live monitoring')
-    try:
-        args = parser.parse_args()
-        if args.capture:
-            _, report = decode(args.capture.read_bytes())
-            print(report, end='')
-        else:
-            monitor(args.uid)
-    except KeyboardInterrupt:
-        pass
-    except (ValueError, OSError, RuntimeError, subprocess.CalledProcessError) as exc:
-        raise SystemExit(str(exc)) from exc

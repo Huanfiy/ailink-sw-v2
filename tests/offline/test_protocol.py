@@ -38,7 +38,3 @@ class Protocol(unittest.TestCase):
                             *(f'-D{k}={v}' for k, v in definitions.items()),
                             suite / 'protocol.c', 'common/image.c', '-o', exe], check=True)
             subprocess.run([exe], input=self.image, check=True)
-
-
-if __name__ == '__main__':
-    unittest.main()

@@ -1,12 +1,9 @@
 """Program and verify V2 through the V1 fixture, then capture UART0."""
 
-import argparse
 from contextlib import closing
 import hashlib
 import json
 from pathlib import Path
-import signal
-import subprocess
 import time
 from typing import NamedTuple
 
@@ -121,23 +118,11 @@ def normal_boot(port, fw, path):
     return startup.raw
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument('--uid', help='V1 USB serial number')
-    parser.add_argument('--boot', action='store_true', help='also allow writing Boot')
-    args = parser.parse_args()
+def flash(uid, boot):
     fw = images()
-    with rom.board(args.uid) as (dev, tty), monitor_port(tty) as port:
+    with rom.board(uid) as (dev, tty), monitor_port(tty) as port:
         with rom.isp(dev, tty, port) as (run, tmp):
-            program(run, tmp, 'boot', fw['boot'][1], write=args.boot)
+            program(run, tmp, 'boot', fw['boot'][1], write=boot)
             program(run, tmp, 'app', fw['app'][1], write=True)
         raw = normal_boot(port, fw, dump.run_dir() / 'boot.uart')
         print(raw.decode(errors='replace'), end='')
-
-
-if __name__ == '__main__':
-    signal.signal(signal.SIGTERM, signal.default_int_handler)
-    try:
-        main()
-    except (ValueError, OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
-        raise SystemExit(str(exc)) from exc

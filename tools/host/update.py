@@ -1,6 +1,5 @@
 """Upgrade a V2 over its own USB cable; no programmer or build tools required."""
 
-import argparse
 import os
 from pathlib import Path
 import re
@@ -64,14 +63,3 @@ def update(data, uid=None):
         if actual != expected:
             raise RuntimeError(f'expected {expected}, got {actual}')
     print(f'{uid}: verified App {actual}')
-
-
-if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('image', type=Path)
-    parser.add_argument('--uid', help='V2 USB serial number')
-    args = parser.parse_args()
-    try:
-        update(args.image.read_bytes(), args.uid)
-    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
-        raise SystemExit(str(exc)) from exc

@@ -6,13 +6,14 @@ import sys
 
 from board import layout
 from tools.build.images import emit, seal
+from tools.build.prepare import RTT, SDK, cross_tool
 
 mode = ARGUMENTS.get('mode', 'release')
 out = Path('build') / mode
-rtt = Path(os.environ.get('RTT_ROOT', '~/SDK/rt-thread')).expanduser().resolve()
+rtt = Path(os.environ.get('RTT_ROOT', RTT)).expanduser().resolve()
 startup = rtt / 'bsp/hpmicro/hpm5301evklite/startup/HPM5301'
 cpu = rtt / 'libcpu/risc-v/common'
-sdk = Path('packages/rtt-pkg-hpm-sdk-1.10.0')
+sdk = SDK
 soc = sdk / 'soc/HPM5300/HPM5301'
 usb = rtt / 'components/drivers/usb/cherryusb'
 dap = Path('applications/dap')
@@ -20,9 +21,11 @@ arm_dap = dap / 'reference'
 if not (startup / 'startup.c').is_file():
     sys.exit('Set RTT_ROOT to RT-Thread v5.2.2')
 
-prefix = os.environ.get('CROSS_COMPILE', 'riscv64-unknown-elf-')
-cc = prefix + 'gcc'
-version = subprocess.check_output([cc, '-dumpfullversion'], text=True).strip()
+cc = cross_tool('gcc')
+try:
+    version = subprocess.check_output([cc, '-dumpfullversion'], text=True).strip()
+except FileNotFoundError:
+    sys.exit(f'{cc} not found; check CROSS_COMPILE or unset it for the bundled toolchain')
 if version != '10.2.0':
     sys.exit(f'Expected GCC 10.2.0 with rv32imafc/ilp32f multilib, got {version}')
 arch = ['-march=rv32imafc', '-mabi=ilp32f', '-mcmodel=medlow']
@@ -47,8 +50,7 @@ base = Environment(
     CPPPATH=['board', 'common', str(soc), str(soc / 'boot'), str(soc.parent / 'ip'),
              str(sdk / 'components/usb/device'), str(usb / 'core'), str(usb / 'common'),
              str(usb / 'class/cdc'), str(usb / 'port/hpmicro'),
-             str(sdk / 'arch'), str(sdk / 'arch/riscv/l1c'), str(sdk / 'drivers/inc')],
-    CCCOMSTR='CC $SOURCE.file', ASPPCOMSTR='AS $SOURCE.file', LINKCOMSTR='LD $TARGET')
+             str(sdk / 'arch'), str(sdk / 'arch/riscv/l1c'), str(sdk / 'drivers/inc')])
 
 common = [Path('common/image.c'), Path('board/console.c'), Path('board/watchdog.c'),
           Path('board/fault_entry.S'), Path('board/fault.c'), Path('board/usb.c'),
@@ -80,7 +82,7 @@ def link(name, env, script, symbols, sources):
     defs = [f'-Wl,--defsym={key}={value}' for key, value in symbols.items()]
     env.Append(LINKFLAGS=defs + ['-T', str(script), '-Wl,-Map=' + mapfile])
     linked = env.Command([str(out / f'{name}.elf'), mapfile], objects,
-                         [Action('$LINKCOM', '$LINKCOMSTR'), Action(seal, 'Seal $TARGET')])
+                         [Action('$LINKCOM'), Action(seal, 'Seal $TARGET')])
     env.Depends(linked, [str(script), 'tools/build/images.py'])
     return linked[0]
 

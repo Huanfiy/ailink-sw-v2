@@ -1,12 +1,10 @@
 """Exercise the V1 → J6 fixture. No flash programming, erase or OTP access."""
 
-import argparse
 from contextlib import contextmanager
 import fcntl
 import os
 from pathlib import Path
 import re
-import signal
 import subprocess
 import tempfile
 import time
@@ -145,19 +143,3 @@ def isp(dev, tty, monitor=None):
             yield probe(cli, tty, Path(tmp)), Path(tmp)
     finally:
         reset(dev, isp=False, monitor=monitor)
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--uid', help='V1 USB serial number (required with multiple probes)')
-    args = parser.parse_args()
-    with board(args.uid) as (dev, tty), isp(dev, tty):
-        pass
-
-
-if __name__ == '__main__':
-    signal.signal(signal.SIGTERM, signal.default_int_handler)
-    try:
-        main()
-    except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
-        raise SystemExit(str(exc)) from exc

@@ -1,11 +1,8 @@
 """Destructive USB-only upgrade checks. Ends by installing the supplied V2 App."""
 
-import argparse
 from binascii import crc_hqx
-from pathlib import Path
 import shutil
 import struct
-import subprocess
 import zlib
 
 import serial
@@ -71,27 +68,16 @@ def corrupt_payload(port, data):
     print('Rejected complete file with wrong payload CRC32', flush=True)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('image', type=Path)
-    parser.add_argument('--uid', required=True, help='dedicated V2 test board serial; its App will be erased')
-    args = parser.parse_args()
-    if not args.uid:
-        parser.error('--uid must not be empty')
-    data = args.image.read_bytes()
+def check(uid, image):
+    if not uid:
+        raise ValueError('upgrade requires a dedicated V2 serial number')
+    data = image.read_bytes()
     update.validate(data)
     if len(data) <= 1024 or not shutil.which('sb'):
         raise RuntimeError('need lrzsz and a multi-block V2 image')
-    boot = update.enter_boot(device.select(args.uid, device.APP))
+    boot = update.enter_boot(device.select(uid, device.APP))
     with serial.Serial(boot.device, 115200, timeout=3, write_timeout=3, exclusive=True) as port:
         bad_header(port, data)
         incomplete(port, data)
         corrupt_payload(port, data)
     update.update(data, boot.serial_number)
-
-
-if __name__ == '__main__':
-    try:
-        main()
-    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
-        raise SystemExit(str(exc)) from exc

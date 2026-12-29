@@ -1,6 +1,5 @@
 """Exercise CMSIS-DAP v2 against a single SWD target. Only read DPIDR; never access an AP."""
 
-import argparse
 import struct
 import time
 
@@ -86,16 +85,3 @@ class Probe:
 def check(uid, seconds=0, stop=None):
     with raw_usb(uid) as dev:
         Probe(dev).check(dev.serial_number, seconds, stop)
-
-
-if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--uid', help='V2 USB serial number')
-    parser.add_argument('--seconds', type=int, default=0, help='stress DPIDR reads with 8 MHz SWCLK requested')
-    args = parser.parse_args()
-    if args.seconds < 0:
-        parser.error('--seconds must be nonnegative')
-    try:
-        check(args.uid, args.seconds)
-    except (OSError, RuntimeError, ValueError) as exc:
-        raise SystemExit(str(exc)) from exc

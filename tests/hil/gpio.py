@@ -1,6 +1,5 @@
 """Drive one unloaded GPIO at a time, optionally with G0-G4 … G3-G7 jumpers."""
 
-import argparse
 import re
 
 from tools.host import device
@@ -45,14 +44,3 @@ def check(uid, paired):
             state(port, 0)
         print('8/8 high-low-high, invalid arguments and OE release verified:',
               'paired external readback' if paired else 'local pad readback only')
-
-
-if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--uid', help='V2 USB serial number')
-    parser.add_argument('--paired', action='store_true', help='also verify the four physical jumper pairs')
-    args = parser.parse_args()
-    try:
-        check(args.uid, args.paired)
-    except (OSError, RuntimeError, ValueError) as exc:
-        raise SystemExit(str(exc)) from exc
