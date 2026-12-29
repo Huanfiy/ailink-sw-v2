@@ -55,7 +55,7 @@ stat 0            # CDC0 详细计数；另一路用 stat 1
 
 ```bash
 ./run.sh build loop && ./run.sh update build/loop/app.bin
-./run.sh test uart --seconds 600 --dap    # --dap 仅在另接自供电 H7 时使用
+./run.sh test uart --seconds 600 --dap    # --dap 仅在另接自供电 SWD 目标时使用
 ./run.sh build && ./run.sh update build/release/app.bin
 ```
 
@@ -70,7 +70,7 @@ stat 0            # CDC0 详细计数；另一路用 stat 1
 ./run.sh test dap       # 多台 V2 加 --uid <V2序列号>，不需要 V1
 ```
 
-[验收工具](tools/tests/dap.py)默认只读 ID；`--seconds N` 叠加高频读取。**仅限专用测试板**：`./run.sh test dap --uid <V2序列号> --halt-test` 会短暂停核并改写 R0 和 DTCM，再回读、恢复和继续运行。不要在此时断电、拔线或让其他调试器接管。该脚本不会擦写 Flash；独立的 OpenOCD 烧录与 GDB 实测见[验收记录](docs/design/bringup.md)。nRESET 仍待接线。
+[探针验收](tools/tests/dap.py)检查 CMSIS-DAP 能力和包队列，以首次读取的 DPIDR 为基准校验后续块读，不访问 AP、停核或改写目标内存。`--seconds N` 请求 8 MHz 持续读取。需要 `TARGETSEL` 选核的多点 SWD 和芯片专用调试请用 OpenOCD 等工具。H7 烧录与 GDB 实测见[验收记录](docs/design/bringup.md)。
 
 ## 构建
 

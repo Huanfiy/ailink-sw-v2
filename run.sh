@@ -13,7 +13,7 @@ usage() {
     echo '       ./run.sh test fault [--uid V1_SERIAL]  # resets and injects faults into installed Debug App'
     echo '       ./run.sh test upgrade <app.bin> --uid V2_SERIAL  # destructive: interrupts and rewrites App over USB'
     echo '       ./run.sh test usb [--uid V2_SERIAL]   # verify live BOS and MS OS 2.0 descriptors'
-    echo '       ./run.sh test dap [--uid V2_SERIAL] [--seconds N] [--halt-test]  # read-only unless --halt-test'
+    echo '       ./run.sh test dap [--uid V2_SERIAL] [--seconds N]  # read DPIDR on a connected SWD target'
     echo '       ./run.sh test gpio [--uid V2_SERIAL] [--paired]  # drives G0-G7; disconnect loads first'
     echo '       ./run.sh test uart [--uid V2_SERIAL] [--cross] [--seconds N] [--dap]'
 }

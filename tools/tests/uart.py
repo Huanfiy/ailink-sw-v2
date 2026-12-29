@@ -11,7 +11,6 @@ import serial
 from serial.tools.list_ports import comports
 
 from tools.host import update
-from tools.tests import dap
 
 RATE = 10_000_000
 ERRORS = ('overflow', 'overrun', 'parity', 'framing', 'break', 'dma_err', 'usb_err', 'cfg_err')
@@ -110,6 +109,7 @@ def load(cli, streams, cross, seconds, dap_uid):
         return time.monotonic()
 
     def monitor_dap():
+        from tools.tests import dap
         dap.check(dap_uid, seconds, stop=stop)
 
     polls = 0
@@ -212,7 +212,7 @@ def main():
     parser.add_argument('--uid', help='V2 USB serial')
     parser.add_argument('--cross', action='store_true', help='normal image with TX1→RX2 and TX2→RX1')
     parser.add_argument('--seconds', type=int, default=60, help='seconds at nominal line rate')
-    parser.add_argument('--dap', action='store_true', help='also stress attached STM32H7 ID reads')
+    parser.add_argument('--dap', action='store_true', help='also stress DPIDR reads on a connected SWD target')
     args = parser.parse_args()
     if args.seconds < 1:
         parser.error('--seconds must be positive')

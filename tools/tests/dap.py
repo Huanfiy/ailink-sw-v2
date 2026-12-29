@@ -1,4 +1,4 @@
-"""Read STM32H7 IDs through V2 SWD. Only --halt-test pauses and modifies a target."""
+"""Exercise CMSIS-DAP v2 against a single SWD target. Only read DPIDR; never access an AP."""
 
 import argparse
 import struct
@@ -7,13 +7,6 @@ import time
 import usb.util
 
 from tools.tests.usb import device
-
-DPIDR = 0x6BA02477
-# DAP_Transfer encodes A[3:2] and APnDP. read() adds RnW.
-CTRL_STAT, SELECT = 0x04, 0x08
-CSW, TAR, DRW = 0x01, 0x05, 0x0d
-AP2 = 2 << 24
-POWER = 0x50000000  # CDBGPWRUPREQ | CSYSPWRUPREQ
 
 
 class Probe:
@@ -40,46 +33,33 @@ class Probe:
             raise RuntimeError(f'invalid DAP_Info {key:#04x}')
         return data[1:]
 
-    def read(self, reg):
-        data = self.command(5, bytes([0, 1, reg | 2]))
-        if len(data) != 6 or data[:2] != b'\x01\x01':
-            raise RuntimeError(f'SWD read {reg:#04x}: {data.hex()}')
-        return int.from_bytes(data[2:], 'little')
+    def blocks(self, dpidr, depth, seconds, stop):
+        # Full packet followed by a shorter one: detect stray ZLPs and reordered replies.
+        batch = []
+        for i in range(depth):
+            count = (self.mps - 4) // 4 - i
+            request = struct.pack('<BBHB', 6, 0, count, 2)  # DAP_TransferBlock, DP read at 0
+            reply = struct.pack('<BHB', 6, count, 1) + dpidr * count
+            batch.append((request, reply))
+        start = time.monotonic()
+        reads = 0
+        while True:
+            for request, _ in batch:
+                self.dev.write(0x03, request, 1500)
+            for _, expected in batch:
+                if bytes(self.dev.read(0x83, self.mps, 1500)) != expected:
+                    raise RuntimeError(f'unexpected DPIDR block after {reads} reads')
+                reads += (len(expected) - 4) // 4
+            elapsed = time.monotonic() - start
+            if elapsed >= seconds or (stop and stop.is_set()):
+                print(f'{reads} DPIDR block reads in {elapsed:.3f}s, queue depth {depth}')
+                return
 
-    def configure(self, reg, value):
-        # Debug transport only. In particular, no target bus write via AP.DRW.
-        if reg not in (CTRL_STAT, SELECT, TAR):
-            raise ValueError('not a debug configuration register')
-        self.command(5, struct.pack('<BBBI', 0, 1, reg, value), b'\x01\x01')
-
-    def chip_id(self):
-        # The H7 debug APB-AP exposes DBGMCU_IDCODE without a Cortex-M attach.
-        previous = self.read(CTRL_STAT) & POWER
-        try:
-            self.configure(CTRL_STAT, POWER)
-            for _ in range(50):
-                if self.read(CTRL_STAT) & 0xa0000000 == 0xa0000000:
-                    break
-                time.sleep(0.002)
-            else:
-                raise RuntimeError('debug power-up not acknowledged')
-            self.configure(SELECT, AP2 | 0xf0)
-            ap_id = self.read(0x0d)  # AP IDR, bank F
-            self.configure(SELECT, AP2)
-            if ap_id & 0xf != 2 or self.read(CSW) & 7 != 2:
-                raise RuntimeError(f'expected 32-bit APB-AP, got AP2 {ap_id:#010x}')
-            self.configure(TAR, 0xe00e1000)
-            return self.read(DRW)
-        finally:
-            try:
-                self.configure(SELECT, 0)
-            finally:
-                self.configure(CTRL_STAT, previous)
-
-    def check(self, uid, seconds=0, halt_test=False, stop=None):
+    def check(self, uid, seconds, stop):
+        depth = self.info(0xfe)
         if (self.info(3) != uid.encode() + b'\0' or self.info(0xff) != struct.pack('<H', self.mps)
-                or not int.from_bytes(self.info(0xf0), 'little') & 1):
-            raise RuntimeError('DAP_Info identity, packet size or SWD capability mismatch')
+                or depth not in (b'\x01', b'\x02') or not int.from_bytes(self.info(0xf0), 'little') & 1):
+            raise RuntimeError('DAP_Info identity, packet size/count or SWD capability mismatch')
         print(f'{uid}: CMSIS-DAP {self.info(4)[:-1].decode()}, {self.mps} B, App {self.info(9)[:-1].decode()}')
         try:
             self.command(2, b'\x01', b'\x01')  # Connect: SWD
@@ -89,61 +69,33 @@ class Probe:
             # SWJ line reset + switch to SWD + idle. Never assert target nRESET.
             seq = b'\xff' * 8 + b'\x9e\xe7' + b'\xff' * 8 + b'\0'
             self.command(0x12, bytes([8 * len(seq)]) + seq, b'\0')
-            identity = self.read(0)
-            if identity != DPIDR:
-                raise RuntimeError(f'unexpected SWD DPIDR {identity:#010x}; not accessing AP2')
-            # Fill one IN packet exactly, then issue another request to catch a stray ZLP.
-            count = (self.mps - 4) // 4
-            block = struct.pack('<BHB', 0, count, 2)
-            expect = struct.pack('<HB', count, 1) + struct.pack('<I', identity) * count
-            self.command(6, block, expect)
-            chip = self.chip_id()
-            print(f'DPIDR={identity:#010x} × {count + 1}, DBGMCU_IDCODE={chip:#010x} '
-                  f'(DEV_ID={chip & 0xfff:#05x}, REV_ID={chip >> 16:#06x})')
-            if chip & 0xfff not in (0x450, 0x480, 0x483):
-                raise RuntimeError('unrecognized STM32H7 device ID')
-            if halt_test:
-                from tools.tests.h7 import exercise
-                exercise(self, chip)
+            reply = self.command(5, b'\x00\x01\x02')  # DAP_Transfer, one DP read at 0
+            if len(reply) != 6 or reply[:2] != b'\x01\x01':
+                raise RuntimeError(f'DPIDR read failed: {reply.hex()}')
+            dpidr = reply[2:]
+            if dpidr in (b'\0' * 4, b'\xff' * 4):
+                raise RuntimeError('invalid DPIDR; check target power and SWD wiring')
+            print(f'DPIDR={int.from_bytes(dpidr, "little"):#010x}')
             if seconds:
                 self.command(0x11, struct.pack('<I', 8000000), b'\0')
-                depth = self.info(0xfe)[0]
-                if depth not in (1, 2):
-                    raise RuntimeError('unexpected DAP packet count')
-                start = time.monotonic()
-                blocks = checks = 0
-                while time.monotonic() - start < seconds and not (stop and stop.is_set()):
-                    for _ in range(depth):
-                        self.dev.write(0x03, b'\x06' + block, 1500)
-                    for _ in range(depth):
-                        data = bytes(self.dev.read(0x83, self.mps, 1500))
-                        if data != b'\x06' + expect:
-                            raise RuntimeError(f'bad DPIDR block {blocks}')
-                        blocks += 1
-                    if blocks % 128 == 0:
-                        if self.chip_id() != chip:
-                            raise RuntimeError('H7 chip ID changed')
-                        checks += 1
-                print(f'{time.monotonic()-start:.2f}s, requested 8 MHz: '
-                      f'{blocks * count} DP reads, {checks} AP2 IDs verified')
+            self.blocks(dpidr, depth[0], seconds, stop)
         finally:
-            self.command(3, expected=b'\0')  # Disconnect, release all three pins
+            self.command(3, expected=b'\0')  # Disconnect and release all three pins.
 
 
-def check(uid, seconds=0, halt_test=False, stop=None):
+def check(uid, seconds=0, stop=None):
     with device(uid) as dev:
-        Probe(dev).check(dev.serial_number, seconds, halt_test, stop)
+        Probe(dev).check(dev.serial_number, seconds, stop)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--uid', help='V2 USB serial number')
-    parser.add_argument('--seconds', type=int, default=0, help='stress ID reads with 8 MHz SWCLK requested')
-    parser.add_argument('--halt-test', action='store_true', help='dedicated H7 ONLY: halt, change R0 and DTCM, restore and resume')
+    parser.add_argument('--seconds', type=int, default=0, help='stress DPIDR reads with 8 MHz SWCLK requested')
     args = parser.parse_args()
-    if args.halt_test and not args.uid:
-        parser.error('--halt-test requires explicit --uid')
+    if args.seconds < 0:
+        parser.error('--seconds must be nonnegative')
     try:
-        check(args.uid, args.seconds, args.halt_test)
+        check(args.uid, args.seconds)
     except (OSError, RuntimeError, ValueError) as exc:
         raise SystemExit(str(exc)) from exc

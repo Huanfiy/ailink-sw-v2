@@ -87,13 +87,15 @@ Linux 上 App 识别出 7 个接口，Boot 单 CDC 与 App 同 UID。默认两�
 
 **未覆盖**：真实断电发生在取消传输后的等待期，未用治具在 NOR 擦写忙或最终头页提交前后精确切断 VBUS。硬复位不等于断电。强制 FS 不代表已测物理 FS 集线器。后续 Windows、桥接和 SWD 验收见下文。
 
-### M3 实测：`./run.sh test dap [--uid <V2序列号>]`
+### M3 探针验收：`./run.sh test dap [--uid <V2序列号>]`
 
-- [验收工具](../../tools/tests/dap.py)按 App 控制口的 USB 父设备和 UID 锁定同一块 V2，认领接口 6，不改复合设备配置。`DAP_Info` 验身份和包长；SWJ 线路复位不拉目标 nRESET。先读 `DPIDR`，再用 `TransferBlock` 读满一个 IN 包，最后通过调试 AP2 的 `0xe00e1000` 读芯片 ID。只配置 DP 电源请求、SELECT 与 AP TAR，不写 DRW；结束恢复原电源请求并断开 DAP。
+[验收工具](../../tools/tests/dap.py)按 USB 父设备和 UID 认领 V2 的接口 6，不改复合设备配置。接入自供电的单目标 SWD 板，`DAP_Info` 验身份、包长和队列深度。SWJ 线路复位不拉目标 nRESET。以 `DAP_Transfer` 实读的 DPIDR 为基准，用 `TransferBlock` 按序核对满包和短包；`--seconds N` 持续压测。无需目标型号白名单，不访问 AP。
+
+以下为 STM32H7 专用台架历史实测，芯片 ID、内存和停核测试不属于通用探针命令：
+
 - Debug、Release、临时强制 FS 均通过。实板 `DPIDR=0x6ba02477`、`DBGMCU_IDCODE=0x20036450`（`DEV_ID=0x450`、`REV_ID=0x2003`，不足以唯一确定料号）。OpenOCD 0.12 的 `usb_bulk` 后端指定 V2 序列号和接口 6，仅建 `mem_ap` 访问 AP2，读数相同。**不加载 `target/stm32h7x.cfg` 做只读验收**：其 `examine-end` 会写调试及看门狗冻结寄存器。
 - HS 下请求 100、500 kHz 和 1、2、4、8 MHz，每档 1,016 次 DP ID 读取及一次芯片 ID 读取均匹配，同轮 240 次 `aicli` 查询通过。另测满包 OUT、截断和越界命令拒绝、`TransferAbort` 后重读、USB 总线复位后重连。Debug 和 Release 的 Boot ELF 均与 M2 对应归档逐字节一致，J6 回读匹配并跳过 Boot。
-- **专用 H7 深测**：加 `--halt-test --uid <V2序列号>` 才进入[临时写入测试](../../tools/tests/h7.py)。实测 Cortex-M7 暂停、R0 变更/回读/恢复、`0x20001000` 起 256 B DTCM 的 16 轮写入/回读及原内容恢复，随后恢复运行，关闭内核调试。未写 Flash、选项字节或测试 nRESET。不能把意外掉电时的恢复当作保证。
-- **独立长测**：`--seconds 150`，请求 8 MHz，11,730,101 次 DP 读取和 721 次 AP2 ID 匹配。未量实际 SWCLK 波形和最高稳定频率。
+- 专用 H7 深测验证了 Cortex-M7 暂停、R0 和 256 B DTCM 的写入、回读与恢复，随后恢复运行、关闭内核调试。另一次 150 秒长测请求 8 MHz，11,730,101 次 DP 读取和 721 次 AP2 ID 匹配。未量实际 SWCLK 波形和最高稳定频率。
 
 ### M3 实测：`./run.sh test gpio`
 
