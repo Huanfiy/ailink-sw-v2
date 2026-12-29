@@ -19,6 +19,9 @@ class Commands(unittest.TestCase):
         self.assertEqual(cli.parse(['t']).action, 'offline')
         self.assertEqual(cli.parse(['t', 'us']).action, 'usb')
         self.assertEqual(cli.parse(['b']).mode, 'release')
+        self.assertEqual(cli.parse(['b', 'd']).mode, 'debug')
+        self.assertEqual(cli.parse(['b', '-v', 'lo']).mode, 'loop')
+        self.assertEqual(cli.parse(['build', 'r', '-v']).mode, 'release')
         self.assertFalse(cli.parse(['d']).boot)
         with patch.dict(os.environ, AILINK_CALLER='/tmp/other'):
             self.assertEqual(cli.parse(['u', 'a b.bin']).image, Path('/tmp/other/a b.bin'))
@@ -44,7 +47,7 @@ class Commands(unittest.TestCase):
                 dump.addr2line()
 
     def test_reject_before_dispatch(self):
-        for args in (['dev', '--bo'], ['dev', '--uid', ''], ['test', 'upgrade', 'app.bin'],
+        for args in (['b', 'bad'], ['dev', '--bo'], ['dev', '--uid', ''], ['test', 'upgrade', 'app.bin'],
                      ['test', 'upgrade', 'app.bin', '--uid', ' '], ['test', 'uart', '--seconds', '0'],
                      ['cli', 'info\nfw update'], ['cli', 'fw', 'update'], ['log', 'a.uart', '--uid', 'V1'],
                      ['test', 'u']):

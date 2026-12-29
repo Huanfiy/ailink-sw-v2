@@ -19,18 +19,16 @@ def uid(value):
     return value
 
 
-def expand(argv, index, parser, commands):
-    if len(argv) <= index or argv[index].startswith('-'):
-        return
-    prefix = argv[index]
-    if prefix == 'help':
-        argv[index] = '--help'
-        return
-    matches = [name for name in commands.choices if name.startswith(prefix)]
+def unique_prefix(value, choices, parser):
+    matches = [name for name in choices if name.startswith(value)]
     if len(matches) > 1:
-        parser.error(f'ambiguous command {prefix!r}: {", ".join(matches)}')
-    if matches:
-        argv[index] = matches[0]
+        parser.error(f'ambiguous prefix {value!r}: {", ".join(matches)}')
+    return matches[0] if matches else value
+
+
+def expand(argv, index, parser, commands):
+    value = argv[index]
+    argv[index] = '--help' if value == 'help' else unique_prefix(value, commands.choices, parser)
 
 
 def parse(argv):
@@ -47,8 +45,10 @@ def parse(argv):
     cli = command(actions, 'cli', 'Send one aicli command to V2 and print its reply.', 'V2')
     cli.add_argument('words', nargs='+', metavar='COMMAND', help='e.g. info, stat 0, gpio get, or help')
     build = command(actions, 'build', 'Build Boot and App without accessing hardware.')
-    build.add_argument('mode', nargs='?', default='release', choices=['release', 'debug', 'loop'],
-                       help='release (default), debug, or internal UART loopback only')
+    modes = ('release', 'debug', 'loop')
+    build.add_argument('mode', nargs='?', default='release', choices=modes,
+                       type=lambda value: unique_prefix(value, modes, build),
+                       help='release (default), debug, or internal UART loopback only; unique prefixes accepted')
     build.add_argument('-v', '--verbose', action='store_true', help='show compiler commands')
     update = command(actions, 'update', 'Install and verify App over V2 USB. Never writes Boot.', 'V2')
     update.add_argument('image', type=path, metavar='app.bin')
