@@ -3,3 +3,12 @@
 /build/
 /.sconsign.dblite
 __pycache__/
+/tmp/
+
+# Local assistant state
+.agents/
+.claude/
+.codex/
+.cursor/
+.gemini/
+.pi/
