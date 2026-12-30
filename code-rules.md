@@ -4,7 +4,7 @@
 
 - 只在一个镜像使用的逻辑留在 [Boot](bootloader/SConscript) 或 [App](applications/SConscript)。两边需要同一份协议或校验逻辑时才放进 [common/](common/SConscript)；共享源码，不共享对象文件，也不引入 RT-Thread API。
 - 引脚、寄存器、DMA 地址和时钟换算留在 [board/](board/)。上层接口用端口号、字节数和时间等业务量，不传 SDK 句柄。第三方实现保持原样，适配写在项目侧。
-- 源码显式列入所属 `SConscript`。新增 RT-Thread 功能时一起核对 [内核配置](board/rtconfig.h) 和 [App 源码组](applications/SConscript)，不把内核宏提升到公共环境。
+- 项目源码显式列入所属 `SConscript`。RT-Thread 内核与组件由上游脚本按 [App 配置](CONTRIBUTING.md#menuconfig) 选择，不另抄源码清单，不把内核宏提升到公共环境。
 
 ## 接口与数据
 

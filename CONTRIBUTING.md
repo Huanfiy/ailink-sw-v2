@@ -38,9 +38,19 @@ sudo apt install python3-venv build-essential git curl unzip
 - Flash 按[分区](board/layout.py)起点到镜像末尾计算，Boot 包含 BIN 前的 1 KiB 保留区。ILM、DLM 分别统计链接时占用（含对齐和预留栈），不是运行时峰值。
 - `build/<模式>/` 中还有 ELF、MAP 和 `images.json`。清单列出载入地址、入口、长度、构建 ID 和 SHA-256。用 `./run.sh cli info` 查看板上 App 的构建 ID。
 - [工具链选择](tools/build/prepare.py)：`CROSS_COMPILE` 指定的前缀 → `packages/` 已下载的工具链 → `PATH` 中的 `riscv64-unknown-elf-gcc` 10.2.0。找不到匹配版本时才下载 [GCC 10.2.0](https://github.com/RT-Thread/toolchains-ci/releases/tag/v1.4)（约 460 MB）。显式指定的工具链有误时直接报错。
-- 工具链需支持 `rv32imafc/ilp32f`、newlib-nano 和 nosys。复用本机 RT-Thread 时，将 `RTT_ROOT` 指向 v5.2.2 源码根目录。
+- 工具链需支持 `rv32imafc/ilp32f`、newlib-nano 和 nosys。复用本机 RT-Thread 时，将 `RTT_ROOT` 指向完整的 v5.2.2 源码根目录。若本地 `packages/rt-thread-v5.2.2` 缓存缺少构建工具或组件，移走该目录后重试。
 
 </details>
+
+<a id="menuconfig"></a>
+
+### 配置 App 内核
+
+默认构建无需配置。要试用其他 RT-Thread 内核选项，在交互终端运行 `./run.sh menuconfig`。例如，按 `/` 搜索 `RT_USING_MEMPOOL`，回车定位，按 `Y` 启用静态内存池，`Q` 退出并确认保存，再执行 `./run.sh build`。
+
+- [Kconfig](Kconfig) 默认加载 [board/defconfig](board/defconfig)。保存的 `build/.config` 供 Release、Debug 和 Loop 共用，`clean` 会保留它。删除该文件即可恢复默认值。
+- 构建时自动生成 `build/<模式>/app/rtconfig.h`，不用手改。修改项目默认值时，先移开本地配置，再验证三种模式。
+- 菜单来自 RT-Thread，不代表板上已实现所有驱动。串口桥要求 1000 Hz 节拍；堆、DFS、MSH 等未接入的配置会在构建前被拒绝。Boot 不读取 App 配置。
 
 <a id="clang"></a>
 
@@ -121,6 +131,6 @@ sudo apt install python3-venv lrzsz    # Debian / Ubuntu
 
 ## 提交改动
 
-每个 PR 聚焦一个问题，说明复现步骤和验证结果。[CI](.github/workflows/ci.yml) 运行离线测试并构建三种固件。实板测试请注明接线、镜像和 USB 速率。
+每个 PR 聚焦一个问题，说明复现步骤和验证结果。[CI](.github/workflows/ci.yml) 运行离线测试、构建三种固件并[验证内核开关与 Boot 隔离](tests/build.py)。实板测试请注明接线、镜像和 USB 速率。
 
 提交 [Issue](https://github.com/Huanfiy/ailink-sw-v2/issues/new/choose) 前请隐去 UID 和目标数据，不要上传原始转储或固件。安全问题请[私密报告](.github/SECURITY.md)。

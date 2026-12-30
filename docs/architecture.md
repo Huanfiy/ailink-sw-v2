@@ -4,7 +4,9 @@
 
 ![ailink V2 背面与固件通路：USB-C 在 App 的三路 CDC 加 DAP 和 Boot 的单 CDC 之间切换；框出的 J6 通过 UART0、BOOT0 和 RESETN 独立工作](images/firmware.svg)
 
-[SConstruct](../SConstruct) 为 HPM5301 分别编译、链接两个 RV32 镜像。[Boot](../bootloader/SConscript) 使用 SDK 裸机启动代码，[App](../applications/SConscript) 使用 RT-Thread v5.2.2 的静态线程，不启用堆。共享的 [板级驱动](../board/SConscript)、CherryUSB 和 [协议代码](../common/SConscript) 按各自镜像的宏独立编译。
+[SConstruct](../SConstruct) 为 HPM5301 分别编译、链接两个 RV32 镜像。[Boot](../bootloader/SConscript) 使用 SDK 裸机启动代码，[App](../applications/SConscript) 使用 RT-Thread v5.2.2 的静态线程，不启用堆。共享的[板级驱动](../board/SConscript)、CherryUSB 和[协议代码](../common/SConscript) 按各自镜像的宏独立编译。
+
+只有 App 调用 `PrepareModuleBuilding()` 读取[配置](../CONTRIBUTING.md#menuconfig)，由 RT-Thread 的 `src/` 和 `components/` 选择源码。启动代码、CPU 移植、链接脚本和镜像封装由本工程管理。
 
 ## 1. 启动与日常升级
 
