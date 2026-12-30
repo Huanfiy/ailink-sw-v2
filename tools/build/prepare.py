@@ -2,20 +2,26 @@
 
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
 PACKAGES = Path('packages')
 SDK = PACKAGES / 'rtt-pkg-hpm-sdk-1.10.0'
-GCC = PACKAGES / 'riscv64-unknown-elf-toolchain-10.2.0-2020.12.8-x86_64-linux-ubuntu14'
+GCC_VERSION = '10.2.0'
+GCC = PACKAGES / f'riscv64-unknown-elf-toolchain-{GCC_VERSION}-2020.12.8-x86_64-linux-ubuntu14'
 RTT = PACKAGES / 'rt-thread-v5.2.2'
 HPM = PACKAGES / 'HPMicro_Manufacturing_Tool_v0.7.0'
 
 
 def cross_tool(name):
-    prefix = os.environ.get('CROSS_COMPILE') or str(GCC / 'bin/riscv64-unknown-elf-')
-    return prefix + name
+    prefix = os.environ.get('CROSS_COMPILE')
+    tool = (prefix or 'riscv64-unknown-elf-') + name
+    path = None if prefix else f"{GCC}/bin:{os.environ['PATH']}"
+    if found := shutil.which(tool, path=path):
+        return found
+    raise FileNotFoundError(f'{tool} not found; check CROSS_COMPILE')
 
 
 def archive(dest, url, digest):
@@ -55,16 +61,30 @@ def rt_thread():
         src.rename(RTT)
 
 
+def compiler():
+    try:
+        cc = cross_tool('gcc')
+        version = subprocess.check_output([cc, '-dumpfullversion'], text=True).strip()
+        if version != GCC_VERSION:
+            raise ValueError(f'{cc}: expected GCC {GCC_VERSION}, got {version}')
+        return cc
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        # Only a PATH candidate may be replaced by a download.
+        if os.environ.get('CROSS_COMPILE') or GCC.is_dir():
+            raise
+    archive(GCC, f'https://github.com/RT-Thread/toolchains-ci/releases/download/v1.4/{GCC.name}.tar.gz',
+            'bd857242b7c64b1a98c56b35bc801864ac4205d03f383c7010a90c5d0bb9549a')
+    return cross_tool('gcc')
+
+
 def build(mode, verbose=False):
-    if not os.environ.get('CROSS_COMPILE'):
-        archive(GCC, f'https://github.com/RT-Thread/toolchains-ci/releases/download/v1.4/{GCC.name}.tar.gz',
-                'bd857242b7c64b1a98c56b35bc801864ac4205d03f383c7010a90c5d0bb9549a')
+    cc = compiler()
     rt_thread()
     archive(SDK, 'https://codeload.github.com/hpmicro/rtt-pkg-hpm-sdk/zip/refs/tags/v1.10.0',
             '7552d7b7354c804468e7597c5e2796371bbbd1e692933f85afa8fef183e1fed6')
     jobs = len(os.sched_getaffinity(0))
     flags = [] if verbose else ['--silent']
-    subprocess.run([sys.executable, '-m', 'SCons', '-Q', f'-j{jobs}', f'mode={mode}', *flags], check=True)
+    subprocess.run([sys.executable, '-m', 'SCons', '-Q', f'-j{jobs}', f'mode={mode}', f'cc={cc}', *flags], check=True)
     print(f'build/{mode}/: boot.bin  app.bin  images.json')
 
 

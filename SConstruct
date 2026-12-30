@@ -1,12 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 import os
 from pathlib import Path
-import subprocess
 import sys
 
 from board import layout
 from tools.build.images import emit, seal
-from tools.build.prepare import RTT, SDK, cross_tool
+from tools.build.prepare import RTT, SDK
 
 mode = ARGUMENTS.get('mode', 'release')
 out = Path('build') / mode
@@ -21,13 +20,7 @@ arm_dap = dap / 'reference'
 if not (startup / 'startup.c').is_file():
     sys.exit('Set RTT_ROOT to RT-Thread v5.2.2')
 
-cc = cross_tool('gcc')
-try:
-    version = subprocess.check_output([cc, '-dumpfullversion'], text=True).strip()
-except FileNotFoundError:
-    sys.exit(f'{cc} not found; check CROSS_COMPILE or unset it for the bundled toolchain')
-if version != '10.2.0':
-    sys.exit(f'Expected GCC 10.2.0 with rv32imafc/ilp32f multilib, got {version}')
+cc = ARGUMENTS['cc']
 arch = ['-march=rv32imafc', '-mabi=ilp32f', '-mcmodel=medlow']
 maps = [f'{Path.cwd()}=.', f'{rtt}=rt-thread']
 paths = ['-ffile-prefix-map=' + item for item in maps]

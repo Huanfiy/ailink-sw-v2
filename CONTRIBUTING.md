@@ -27,14 +27,15 @@ sudo apt install python3-venv build-essential git curl unzip
 ./run.sh build    # 生成 build/release/ 下的 boot.bin 和 app.bin
 ```
 
-开发命令按需将 [Python 依赖](requirements.txt) 装到 `.venv`。首次构建自动下载 [GCC 10.2.0](https://github.com/RT-Thread/toolchains-ci/releases/tag/v1.4)（压缩包约 460 MB）、RT-Thread v5.2.2 和 HPM SDK 到 `packages/`。
+开发命令按需将 [Python 依赖](requirements.txt) 装到 `.venv`。构建时优先复用已有工具链，缺少的 GCC、RT-Thread v5.2.2 和 HPM SDK 自动下载到 `packages/`。
 
 <details>
 <summary>Debug 构建、产物与本机工具链</summary>
 
 - `./run.sh build` 默认构建 Release（`-Os`）。`./run.sh build debug` 使用 `-Og`，保留帧指针并启用 J6 故障注入。加 `-v` 查看编译命令。
 - `build/<模式>/` 中还有 ELF、MAP 和 `images.json`。清单列出载入地址、入口、长度、构建 ID 和 SHA-256。用 `./run.sh cli info` 查看板上 App 的构建 ID。
-- 复用本机依赖时，`RTT_ROOT` 指向 RT-Thread v5.2.2 源码根目录，`CROSS_COMPILE` 指定 GCC 10.2.0 的前缀（如 `riscv64-unknown-elf-`）。工具链需支持 `rv32imafc/ilp32f`、newlib-nano 和 nosys。见[依赖准备](tools/build/prepare.py)。
+- [工具链选择](tools/build/prepare.py)：`CROSS_COMPILE` 指定的前缀 → `packages/` 已下载的工具链 → `PATH` 中的 `riscv64-unknown-elf-gcc` 10.2.0。找不到匹配版本时才下载 [GCC 10.2.0](https://github.com/RT-Thread/toolchains-ci/releases/tag/v1.4)（约 460 MB）。显式指定的工具链有误时直接报错。
+- 工具链需支持 `rv32imafc/ilp32f`、newlib-nano 和 nosys。复用本机 RT-Thread 时，将 `RTT_ROOT` 指向 v5.2.2 源码根目录。
 
 </details>
 

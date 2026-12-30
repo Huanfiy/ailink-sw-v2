@@ -6,13 +6,11 @@ from pathlib import Path
 import select
 import shutil
 import subprocess
-import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from tools.build import prepare
-from tools.host import dump
 
 UID = 'A' * 32
 INFO = f'OK board=ailink-v2 uid={UID} build=0123456789abcdef'
@@ -141,22 +139,27 @@ class Commands(unittest.TestCase):
         for reply in ('ERR args\r\n', 'OK part'):
             self.exchange(master, ['stat'], [('info', INFO + '\n'), ('stat', reply)], status=1)
 
-    def test_log_tool_search(self):
-        with (patch.dict(os.environ, {'PATH': str(self.root)}, clear=True),
-              patch.object(prepare, 'GCC', self.root / 'toolchain')):
-            name = 'riscv64-unknown-elf-addr2line'
-            system = self.root / name
-            bundled = prepare.GCC / 'bin' / name
-            with self.assertRaisesRegex(FileNotFoundError, 'CROSS_COMPILE'):
-                dump.addr2line()
-            system.symlink_to(sys.executable)
-            self.assertEqual(dump.addr2line(), str(system))
-            os.environ['CROSS_COMPILE'] = ''
-            bundled.parent.mkdir(parents=True)
-            bundled.symlink_to(sys.executable)
-            self.assertEqual(dump.addr2line(), str(bundled))
+    def test_toolchain_selection(self):
+        system = self.root / 'riscv64-unknown-elf-gcc'
+        bundled = self.root / 'toolchain' / 'bin' / system.name
+
+        def install(path, version=prepare.GCC_VERSION):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f'#!/bin/sh\necho {version}\n')
+            path.chmod(0o755)
+
+        with (patch.dict(os.environ, self.env, clear=True),
+              patch.object(prepare, 'GCC', self.root / 'toolchain'),
+              patch.object(prepare, 'archive', side_effect=lambda *_: install(bundled)) as download):
+            with self.assertRaises(FileNotFoundError):
+                prepare.cross_tool('addr2line')
+            install(system)
+            self.assertEqual(prepare.compiler(), str(system))
+            download.assert_not_called()
+
+            install(system, '13.2.0')
+            self.assertEqual(prepare.compiler(), str(bundled))
             os.environ['CROSS_COMPILE'] = 'riscv64-unknown-elf-'
-            self.assertEqual(dump.addr2line(), str(system))
-            os.environ['CROSS_COMPILE'] = 'missing-'
-            with self.assertRaisesRegex(FileNotFoundError, 'missing-addr2line'):
-                dump.addr2line()
+            with self.assertRaisesRegex(ValueError, '13.2.0'):
+                prepare.compiler()
+            download.assert_called_once()

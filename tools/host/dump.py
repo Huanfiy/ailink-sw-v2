@@ -1,9 +1,7 @@
 """Decode a raw UART0 capture with its exact archived RV32 ELF."""
 
-import os
 from pathlib import Path
 import re
-import shutil
 import struct
 import subprocess
 import sys
@@ -52,19 +50,6 @@ def call_sites(dump):
     return sites
 
 
-def addr2line():
-    """Allow decoding archived symbols without downloading the build toolchain."""
-    tool = cross_tool('addr2line')
-    if path := shutil.which(tool):
-        return path
-    if os.environ.get('CROSS_COMPILE'):
-        raise FileNotFoundError(f'{tool} not found; check CROSS_COMPILE')
-    name = Path(tool).name
-    if path := shutil.which(name):
-        return path
-    raise FileNotFoundError(f'{name} not found; set CROSS_COMPILE or run ./run.sh build')
-
-
 def decode(raw):
     dump = parse(raw)
     candidates = list((SYMBOLS / dump['id']).glob('*.elf'))
@@ -73,7 +58,7 @@ def decode(raw):
     elf = candidates[0]
     verify_elf(elf, dump['id'])
     sites = call_sites(dump)
-    trace = subprocess.check_output([addr2line(), '-f', '-p', '-a', '-e', elf, *map(hex, sites)], text=True)
+    trace = subprocess.check_output([cross_tool('addr2line'), '-f', '-p', '-a', '-e', elf, *map(hex, sites)], text=True)
     dump['trace'] = trace.splitlines()
     x = dump['regs']
     report = (f'{elf.stem} {dump["id"]} context={dump["context"]} stack={len(dump["stack"])} B\n'
