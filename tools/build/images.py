@@ -11,6 +11,7 @@ from elftools.elf.constants import SH_FLAGS
 from elftools.elf.elffile import ELFFile
 
 from board import layout
+from tools.build.report import stage
 
 
 def id_offset(elf):
@@ -42,6 +43,7 @@ def archive_symbols(elf, ident):
 def seal(target, source, env):
     # Hash the unsealed ELF so that a source-line change also selects fresh symbols.
     path = Path(str(target[0]))
+    stage('LINK', path.name)
     with path.open('r+b') as stream:
         elf = ELFFile(stream)
         scratch, = elf.get_section_by_name('.symtab').get_symbol_by_name('fault_t0')
@@ -98,6 +100,7 @@ def load_image(path, first, limit, entry):
 
 
 def emit(target, source, env):
+    stage('PACK', 'boot.bin + app.bin')
     boot_entry = layout.FLASH_BASE + 0x3000
     app_entry = layout.APP_BASE + layout.PAGE_SIZE
     regions = [(layout.NOR_OPTION_ADDR, layout.APP_BASE, boot_entry),
@@ -120,5 +123,4 @@ def emit(target, source, env):
         binary.write_bytes(data)
         manifest[binary.name] = dict(load=hex(first), entry=hex(entry), size=len(data),
                                      build_id=build_id, sha256=hashlib.sha256(data).hexdigest())
-        print(f'{binary}: {len(data)} B, load {first:#010x}, entry {entry:#010x}, ID {build_id}')
     Path(str(target[-1])).write_text(json.dumps(manifest, indent=2) + '\n')

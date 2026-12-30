@@ -2,10 +2,13 @@
 import os
 from pathlib import Path
 import sys
+from time import monotonic
 
+from SCons.Node import up_to_date
 from board import layout
 from tools.build.images import emit, seal
-from tools.build.prepare import RTT, SDK
+from tools.build.prepare import GCC_VERSION, RTT, SDK
+from tools.build.report import header, report
 
 mode = ARGUMENTS.get('mode', 'release')
 out = Path('build') / mode
@@ -20,6 +23,8 @@ arm_dap = dap / 'reference'
 if not (startup / 'startup.c').is_file():
     sys.exit('Set RTT_ROOT to RT-Thread v5.2.2')
 
+started = monotonic()
+header(mode, GCC_VERSION)
 cc = ARGUMENTS['cc']
 arch = ['-march=rv32imafc', '-mabi=ilp32f', '-mcmodel=medlow']
 maps = [f'{Path.cwd()}=.', f'{rtt}=rt-thread']
@@ -33,8 +38,7 @@ base = Environment(
     CC=cc, AS=cc, LINK=cc, ASFLAGS=arch + asm_paths + ['-g'],
     CCFLAGS=arch + paths + opt + ['-g', '-std=gnu11', '-ffunction-sections', '-fdata-sections',
                           '-fno-common', '-Werror=implicit-function-declaration'],
-    LINKFLAGS=arch + ['--specs=nano.specs', '--specs=nosys.specs', '-nostartfiles',
-                      '-Wl,--gc-sections,--print-memory-usage'],
+    LINKFLAGS=arch + ['--specs=nano.specs', '--specs=nosys.specs', '-nostartfiles', '-Wl,--gc-sections'],
     CPPDEFINES=['HPM5301', 'FLASH_XIP=1', 'USE_NONVECTOR_MODE=1',
                 'DISABLE_IRQ_PREEMPTIVE=1', 'HPM_SDK_L1C_NO_REENTRANT=1',
                 ('BOARD_ID', layout.BOARD_ID), ('APP_MAGIC', layout.APP_MAGIC),
@@ -75,7 +79,7 @@ def link(name, env, script, symbols, sources):
     defs = [f'-Wl,--defsym={key}={value}' for key, value in symbols.items()]
     env.Append(LINKFLAGS=defs + ['-T', str(script), '-Wl,-Map=' + mapfile])
     linked = env.Command([str(out / f'{name}.elf'), mapfile], objects,
-                         [Action('$LINKCOM'), Action(seal, 'Seal $TARGET')])
+                         [Action('$LINKCOM'), Action(seal, None)])
     env.Depends(linked, [str(script), 'tools/build/images.py'])
     return linked[0]
 
@@ -115,6 +119,16 @@ app_elf = link('app', app, Path('board/app.ld'),
                [rtt / 'src/klibc' / (s + '.c') for s in klibc.split()])
 
 artifacts = base.Command([str(out / f) for f in ('boot.bin', 'app.bin', 'images.json')],
-                         [boot_elf, app_elf], Action(emit, 'Check XIP images'))
+                         [boot_elf, app_elf], Action(emit, None))
 base.Depends(artifacts, ['board/layout.py', 'tools/build/images.py'])
-Default(artifacts)
+
+
+def summary(target, source, env):
+    status = 'Up to date' if all(node.get_state() == up_to_date for node in source) else 'Built'
+    report(out, status, monotonic() - started)
+
+
+# Only the report runs unconditionally; linking and packaging stay incremental.
+summary_target = base.Alias('summary', [boot_elf, app_elf, *artifacts], Action(summary, None))
+AlwaysBuild(summary_target)
+Default(summary_target)

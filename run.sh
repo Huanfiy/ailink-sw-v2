@@ -29,7 +29,7 @@ usage() {
             '  fault    Inject faults via J6 on a matching Debug board' \
             '  upgrade  DESTRUCTIVE: interrupt and rewrite App on a dedicated V2' ;;
         cli) echo 'Usage: ./run.sh cli [--uid V2_SERIAL] COMMAND (info, stat 0, gpio get, help, …)' ;;
-        build) echo 'Usage: ./run.sh build [release|debug|loop] [-v|--verbose]' ;;
+        build) echo 'Usage: ./run.sh build [release|debug|loop] [-v|--verbose]  # -v shows compiler commands' ;;
         clean) echo 'Usage: ./run.sh clean  # keeps build/runs, build/symbols, packages and .venv' ;;
         flash) echo 'Usage: ./run.sh flash [release|debug] [--with-boot] [--uid V1_SERIAL]'
                echo 'Default: release, App only. If Boot differs, stop before writing. --with-boot allows writing both images.' ;;

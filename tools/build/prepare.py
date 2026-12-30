@@ -85,7 +85,6 @@ def build(mode, verbose=False):
     jobs = len(os.sched_getaffinity(0))
     flags = [] if verbose else ['--silent']
     subprocess.run([sys.executable, '-m', 'SCons', '-Q', f'-j{jobs}', f'mode={mode}', f'cc={cc}', *flags], check=True)
-    print(f'build/{mode}/: boot.bin  app.bin  images.json')
 
 
 def programmer():
