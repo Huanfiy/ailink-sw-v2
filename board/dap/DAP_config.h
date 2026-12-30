@@ -17,7 +17,8 @@
 #define DAP_UART_USB_COM_PORT 0
 #define CPU_CLOCK clock_get_frequency(clock_cpu0)
 #define TIMESTAMP_CLOCK 1000000U
-#define IO_PORT_WRITE_CYCLES 1U
+// Account for the fixed GPIO and mcycle polling cost in each SWCLK half-cycle.
+#define IO_PORT_WRITE_CYCLES 8U
 #define DELAY_SLOW_CYCLES 1U
 #include "DAP.h"
 
