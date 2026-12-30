@@ -12,9 +12,9 @@
 
 ### 布局与职责
 
-**正常启动时主机看到 App，升级时看到 Boot 的单 CDC。** 本板复位时 BOOT1 为低。拉高 BOOT0 可绕过 Flash 中的两个镜像，进入芯片的 [UART0 ROM ISP](https://www.hpmicro.com/Public/Uploads/uploadfile/files/20250205/HPM5300DSV011.pdf#page=75)。
+**正常启动时主机看到 App，升级时看到 Boot 的单 CDC。** 本板复位时 BOOT1 为低。拉高 BOOT0 可绕过 Flash 中的两个镜像，进入芯片的 [UART0 ROM ISP](https://www.hpmicro.com/Public/Uploads/uploadfile/files/20250205/HPM5300DSV011.pdf#page=40)。
 
-![BOOT0 高时进入 ROM ISP，低时由 Boot 判定试启动或等待升级。1 MiB Flash 中 Boot 占 128 KiB，单槽 App 占 896 KiB](images/boot.svg)
+![BOOT0 高时进入 ROM ISP，低时由 Boot 判定试启动或等待升级。1 MiB Flash 划分为 Boot 56 KiB、Factory 8 KiB、App 704 KiB 与 FS 256 KiB](images/boot.svg)
 
 [Boot](../bootloader/main.c) 依次检查三项，任一命中便留在升级模式：
 
@@ -27,14 +27,16 @@
 通过检查后，Boot 标记试启动、开启看门狗、关闭中断并跳转。App 自建栈和向量表。[主线程](../applications/main.c)完成 USB 初始化并启动 aicli 线程，等待 10 ms 后确认就绪，此后约每 100 ms 喂狗。确认不依赖主机枚举或打开串口。
 
 <details>
-<summary>Flash 地址、镜像头与构建 ID</summary>
+<summary>Flash 分区、镜像头与构建 ID</summary>
 
-[分区](../board/layout.py)按左闭右开区间划分。BIN 的写入起点由 ELF 载入地址决定，不一定是分区首地址。
+[分区](../board/layout.py)按左闭右开区间划分（1 MiB 片内 XPI0 NOR）。BIN 的写入起点由 ELF 载入地址决定，不一定是分区首地址。
 
-| 镜像 | 写入起点 | 内容与入口 |
-| --- | --- | --- |
-| `boot.bin` | `0x80000400` | SDK 的 `flash_xip.ld` 将 NOR 配置、ROM 启动头和启动代码分别放在 XPI0 基址的 `+0x400`、`+0x1000`、`+0x3000` |
-| `app.bin` | `0x80020000` | 首个 256 B 页为 [ALV2 镜像头](../common/image.h)，[App 入口](../board/app.ld)为 `0x80020100`，分区上界为 `0x80100000` |
+| 分区 | 地址区间 | 大小 | 职责与隔离边界 |
+| --- | --- | --- | --- |
+| `Boot` | `0x80000000`–`0x8000E000` | 56 KiB | `boot.bin` 写入起点 `0x80000400`；SDK 的 `flash_xip.ld` 将 NOR 配置、ROM 启动头和启动代码分别放在 `+0x400`、`+0x1000`、`+0x3000`。仅经 J6 `--with-boot` 按 4 KiB 扇区擦写，严禁对首 64 KiB 整块擦除；启动时不校验 `Factory` |
+| `Factory` | `0x8000E000`–`0x80010000` | 8 KiB | 独立只读区（2×4 KiB），预留给单台产测凭证与板级校准数据；USB 升级与 FS 均不触碰 |
+| `App` | `0x80010000`–`0x800C0000` | 704 KiB | 64 KiB 块对齐（11 块）。`app.bin` 写入起点 `0x80010000`，首个 256 B 页为 [ALV2 镜像头](../common/image.h)，[App 入口](../board/app.ld) 为 `0x80010100`；Boot USB YMODEM 严格限定在此区间擦写 |
+| `FS` | `0x800C0000`–`0x80100000` | 256 KiB | 末尾 64 KiB 块对齐（4 块），预留给板载文件系统；USB 升级不触碰 |
 
 [打包工具](../tools/build/images.py)取未封装 ELF 的 SHA-256 前 16 个十六进制字符作为构建 ID，回填 ELF 和镜像。头部与载荷分别用 CRC32 检错，不提供来源认证。
 
@@ -59,7 +61,7 @@
 
 [Flash 驱动](../board/flash.c)检查 NOR 容量、页和扇区大小，仅接受 App 槽内的页偏移。擦写时屏蔽中断，从 ILM 的 `.fast` 段调用 BootROM，参数和源页放在 DLM，避免从正在擦写的 NOR 取指。
 
-只有收到双 EOT 和空批次结束块、Flash 载荷 CRC32 校验通过后才写头页。头页回读一致后发送最终 ACK，再复位。详见[断刷实测](validation.md#update)。
+只有收到双 EOT 和空批次结束块、Flash 载荷 CRC32 校验通过后才写头页。头页回读一致后发送最终 ACK，再复位。详见[断刷实测](validation.md#recovery)。
 
 </details>
 
@@ -81,7 +83,7 @@
 <details>
 <summary>设备识别、驱动绑定与端点注册</summary>
 
-- **Linux**：App 产品名 `ailink V2 CMSIS-DAP CLI-if04` 匹配 OpenOCD 通用 udev 规则。[独立 CLI](../run.sh) 和[开发工具](../tools/host/device.py)按 VID/PID、厂商、UID 和 `aicli` 接口识别 App。实板测试再按 USB 父设备绑定两个数据口和 DAP。Boot 产品名为 `ailink V2 Boot`。
+- **Linux**：App 产品名 `ailink V2 CMSIS-DAP CLI-if04` 匹配 OpenOCD 通用 udev 规则，控制口 `iInterface` 为 `aicli (send help)`。[仓内脚本](../run.sh) 和[开发工具](../tools/host/device.py)按 VID/PID、厂商、UID 和 `iInterface` 首词 `aicli` 识别 V2 App。实板测试再按 USB 父设备绑定两个数据口和 DAP。Boot 产品名为 `ailink V2 Boot`。
 - **Windows**：MS OS 2.0 描述符仅为接口 6 指定 WinUSB，三路 CDC 使用 `usbser`。见 [Windows 11 实测](validation.md#windows)。
 - **固件**：含 EP0 共用 8 IN / 5 OUT，低于 [HPM5301 的 16 IN / 16 OUT](https://hpm-sdk.readthedocs.io/zh-cn/latest/api_doc/HPM5300_2HPM5301_2hpm__soc__feature_8h.html)。仅 [App](../applications/usb_app.c) 包装 `usbd_initialize`，在注册描述符后、打开 USB 中断前挂接额外端点，再把总线事件分发给[控制口](../common/control.c)、DAP 和串口桥。
 
@@ -111,17 +113,26 @@
 
 ### aicli 与 GPIO
 
-[aicli](../applications/aicli.c) 在 CDC2 上独立运行。每行最多 95 个可打印 ASCII 字符，以 CR、LF 或 CRLF 结束，忽略空行。每条命令只回一行，不混入回显、提示符或日志。成功回 `OK` 或 `OK …`，非法行回 `ERR line`，未知命令回 `ERR unknown`。
+[aicli](../applications/aicli.c) 是 V2 对 `aicli v1`（协议标识 `ailink/1`）控制口契约的参考实现，在 CDC2 上独立运行：
 
-| 命令 | 行为 |
-| --- | --- |
-| `help` / `info` | 列出命令 / 返回板型、UID 和构建 ID |
-| `gpio get` | `dir` 读输出使能，`level` 读引脚实际电平，bit 0–7 对应 G0–G7 |
-| `gpio out G0 1` / `gpio in G0` | 先预置电平再使能输出 / 释放引脚；非法参数不改引脚 |
-| `stat` / `stat 0` / `stat 1` | 系统摘要 / 两路串口各自的线路参数、字节数和错误计数 |
-| `fw update` | 应答完成后切到 Boot 的单 CDC 接收口 |
+- **USB 与发现**：控制口必须为 **USB CDC-ACM**，`iInterface` 首词固定为 `aicli`，其后可用空格附加操作提示（V2 为 `aicli (send help)`）。`iSerialNumber` 与 `info` 的 `uid` 逐字节一致。UART 与 SWD 分别使用标准 CDC-ACM 与 CMSIS-DAP v2 接口。
+- **USB ID 边界**：`aicli v1` 不绑定特定 VID/PID。V2 的 App / Boot ID（`1209:a152` / `a153`）仅对应与官方固件完全二进制兼容的原版 V2 硬件；改动硬件或固件的第三方衍生板必须使用自有 VID/PID、`board` 与 `iManufacturer`（防误刷 V2 固件变砖及 Windows 驱动缓存冲突）。
+- **行协议与模式边界**：纯可打印 ASCII，以 CR、LF 或 CRLF 结束，忽略空行，默认严格一问一答，返回 `OK` / `OK …` 或 `ERR <code> [hint]`，无回显、无提示符、无异步日志。客户端如需丢弃残留半行，须先发控制字符（如 `0x18` CAN）毒化当前行再发 `\n`（固定返回 `ERR line` 且不执行残留内容），切勿直接发裸 `\n` 以免提交未回车命令。设备至少支持 **95 字符**单行请求与 **512 字节**单行响应（含 `\r\n`）。任何流式或交互能力（如 `fw update` 切入 Boot YMODEM，或未来波形流 / REPL）须由显式命令切换或独立通道承载，不污染默认行协议。
 
-[GPIO](../board/user_io.c) 的 G0–G3 对应 PB13–10，G4–G7 对应 PA28–31。`LOOP_BACK` 用于回读本脚的实际电平。行缓冲、引脚写入和应答绑定同一 USB 会话。关闭终端保留输出，USB 复位、断连或升级则释放。
+| 命令 | 归属 | 契约与 V2 行为 |
+| --- | --- | --- |
+| `help` / `help <cmd>` | `aicli v1` | `help` 单行列出顶层命令与模块名，末尾附 `usage=help <cmd>`；`help <cmd>` 单行返回 `OK usage=…`。V2 返回 `OK commands=help,info,caps,about,stat,gpio,fw usage=help <cmd>` |
+| 未知或非法行 | `aicli v1` | 非法字符或超长行返回 `ERR line`；未知命令或未知 `help <cmd>` 返回 `ERR unknown try=help` |
+| `info` | `aicli v1` | 必含 `board`、`uid`、`build`（非空、无空格、不含 `=` 的可打印 ASCII 标记）；调用方按键解析并忽略未知扩展键（允许可选 `vendor=…`）。V2 保持 `OK board=ailink-v2 uid=<32位HEX> build=<16位hex>` 不变 |
+| `caps` | `aicli v1` | 必含 `proto=ailink/1 uart=N gpio=N swd=0\|1`（`uart` 非负整数、`gpio` 为 `0..8`、`swd` 为 `0` 或 `1`）；调用方按键解析并忽略未知扩展键，缺必填项、重复键、非法值或不支持的主版本视为不兼容。V2 返回 `OK proto=ailink/1 uart=2 gpio=8 swd=1` |
+| `gpio get` / `in` / `out` | `aicli v1` | `gpio=0` 时不提供；`1..8` 对应 `G0..G(N-1)`。`get` 返回 `OK dir=0x.. level=0x..`（bit 0–7 对应 G0–G7）；`out Gx 0\|1` 先预置电平再使能输出；`in Gx` 释放引脚；越界或非法参数返回 `ERR` 且不改变引脚状态 |
+| `about` | V2 扩展 | 返回 `OK project=ailink author=huan url=https://ailink.huanfly.com`（设计归属入口，不属第三方兼容门槛） |
+| `stat` / `stat 0` / `stat 1` | V2 扩展 | 系统摘要 / 两路串口各自的线路参数、字节数和错误计数 |
+| `fw update` | V2 扩展 | 应答 `OK reboot=boot` 完成后切到 Boot 的单 CDC 接收口 |
+
+`caps` 仅表示设备自声明的接口能力，不代表性能保证、官方认证或出品方身份；`stat`、`fw update`、镜像格式与 Boot 协议不纳入通用 v1 契约。
+
+[GPIO](../board/user_io.c) 的 G0–G3 对应 PB13–10，G4–G7 对应 PA28–31。`LOOP_BACK` 用于回读本脚的实际电平。行缓冲、引脚写入和应答绑定同一 USB 会话。查询命令不改变引脚或启动状态；关闭终端保留输出，USB 复位、断连或升级则释放。
 
 ### CMSIS-DAP v2 的两个在途包
 
@@ -139,7 +150,7 @@
 
 [指示灯](../board/lights.c)每 10 ms 采样活动，低有效脉冲延展约 40 ms。`led` 低四位依次是 TX1、RX1、TX2、RX2。RGB 仅在状态改变时由 GPTMR0 触发 HDMA4 写 GPIO TOGGLE：等待枚举蓝、HS 绿、FS 青。`rgb_frames` 和 `rgb_err` 记录 DMA 完成与输出末态。
 
-**Boot 和 App 的日志、异常转储都走 J6 UART0。** [异常入口](../board/fault_entry.S)先保存寄存器，再切换独立栈，限时轮询发送[转储](../board/fault.c)，不依赖调度器、USB、堆或日志锁。主机按[构建 ID 匹配符号并解码](validation.md#3-无-jtag-的崩溃取证)。
+**Boot 和 App 的日志、异常转储都走 J6 UART0。** [异常入口](../board/fault_entry.S)先保存寄存器，再切换独立栈，限时轮询发送[转储](../board/fault.c)，不依赖调度器、USB、堆或日志锁。主机按[构建 ID 匹配符号并解码](validation.md#fault)。
 
 ## 4. 本板与参考 EVK 的差异
 

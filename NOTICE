@@ -1,0 +1,10 @@
+ailink
+Copyright 2026 huan (https://ailink.huanfly.com)
+
+This product includes software developed for the ailink project
+(https://github.com/Huanfiy/ailink-sw-v2).
+
+This repository also includes the Arm CMSIS-DAP reference implementation
+under applications/dap/reference/:
+  Copyright (c) 2013-2022 ARM Limited. All rights reserved.
+  Licensed under the Apache License, Version 2.0.

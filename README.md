@@ -1,7 +1,7 @@
 # ailink V2
 
 [![CI](https://github.com/Huanfiy/ailink-sw-v2/actions/workflows/ci.yml/badge.svg)](https://github.com/Huanfiy/ailink-sw-v2/actions/workflows/ci.yml)
-[![Host: Linux | Windows 11](https://img.shields.io/badge/Host-Linux%20%7C%20Windows%2011-4c9c65)](docs/validation.md#4-usb-与外部接口)
+[![Host: Linux | Windows 11](https://img.shields.io/badge/Host-Linux%20%7C%20Windows%2011-4c9c65)](docs/validation.md#usb)
 [![MCU: HPM5301](https://img.shields.io/badge/MCU-HPM5301-e58b36)](https://www.hpmicro.com/Public/Uploads/uploadfile/files/20250205/HPM5300DSV011.pdf)
 [![RTOS: RT-Thread](https://img.shields.io/badge/RTOS-RT--Thread-d43832)](https://github.com/RT-Thread/rt-thread)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-007ec6)](LICENSE)
@@ -12,24 +12,24 @@
 
 ailink 是面向嵌入式工程师的开源自动化调试工具。两路串口专门收发目标板数据，控制命令走独立的 `aicli` 口。
 
-[硬件与引脚](https://github.com/Huanfiy/ailink-hw-v2#引脚与接线速查) · [构建与首刷](CONTRIBUTING.md#build) · [固件架构](docs/architecture.md) · [实板数据](docs/validation.md)
+[官网入口](https://ailink.huanfly.com) · [硬件与引脚](https://github.com/Huanfiy/ailink-hw-v2#引脚与接线速查) · [构建与首刷](CONTRIBUTING.md#build) · [固件架构](docs/architecture.md) · [实板数据](docs/validation.md) · [品牌与渠道](#brand)
 
 ## 即插即用
 
-接上 USB-C，Linux 和 [Windows 11](docs/validation.md#windows) 使用系统驱动即可识别三个串口和一个 CMSIS-DAP v2 探针。
+接上 USB-C，Linux 和 [Windows 11](docs/validation.md#windows) 使用系统驱动即可识别三个串口和一个 CMSIS-DAP v2 探针，无需安装驱动或本地脚本。
 
-用串口终端打开 `aicli` 控制口：
+用任意串口终端直接打开控制口（USB 接口描述 `iInterface` 首词为 `aicli`，V2 为 `aicli (send help)`）：
 
 - **Linux**：在 `/dev/serial/by-id/` 中选文件名**末尾为 `-if04`** 的串口。三个串口名都含有 `CLI-if04`。
 - **Windows**：在设备管理器中选硬件 ID 含 `MI_04` 的 COM 口。
 
-输入 `info` 并按回车，即可读到板型、序列号和固件构建 ID：
+输入 `help` 并按回车列出顶层命令，输入 `help <cmd>` 查看具体用法；输入 `info` 读取板型、序列号和构建 ID：
 
 ```text
 OK board=ailink-v2 uid=… build=…
 ```
 
-输入 `help` 列出命令，`stat` 查看 USB 速率和串口计数，`gpio get` 读取 G0–G7 的方向与电平。
+`caps` 返回设备声明的能力，`about` 返回上游项目归属，`stat` 查看 USB 速率和串口计数，`gpio get` 读取 G0–G7 的方向与电平。
 
 ## 连接目标板
 
@@ -61,9 +61,26 @@ gpio in G0
 
 ## 自动化与固件
 
-- **Linux 自动化**：单独下载 [run.sh](run.sh)，用 `bash run.sh cli info` 读取板上信息。见[脚本调用](CONTRIBUTING.md#cli)。
+- **原生串口与自动化**：对外不提供本地封装脚本。终端、脚本和 AI 直接按 USB `iInterface` 首词 `aicli` 打开控制口，发送 `help` 自发现命令与语法；契约见 [`aicli v1`](docs/architecture.md#aicli-与-gpio)。本仓内开发、测试与升级使用 `./run.sh`（见[开发与贡献](CONTRIBUTING.md#cli)）。
 - **固件升级**：通过 USB [更新 App](CONTRIBUTING.md#update)。空板或 Boot 损坏请走 [J6 首刷](CONTRIBUTING.md#j6)。
+
+<a id="brand"></a>
+
+## 品牌、来源与渠道
+
+项目统一入口为 [ailink.huanfly.com](https://ailink.huanfly.com)。原始开源设计与验证资料均以仓库公开内容为准：
+
+- **软件源码**：[Huanfiy/ailink-sw-v2](https://github.com/Huanfiy/ailink-sw-v2)（Apache-2.0，署名见 [NOTICE](NOTICE)）
+- **硬件源码**：[Huanfiy/ailink-hw-v2](https://github.com/Huanfiy/ailink-hw-v2)（CERN-OHL-P-2.0）
+- **协议与实测证据**：[固件架构与 `aicli v1` 契约](docs/architecture.md#aicli-与-gpio) · [实板数据](docs/validation.md)
+
+| 判断维度 | 建议表达 | 真源、边界与当前状态 |
+| --- | --- | --- |
+| 原始设计归属 | `ailink by huan` | 指向公开软硬件源码、[NOTICE](NOTICE) 与 V2 `about` 返回值；仅说明设计来源，不代表实物生产方或售后方 |
+| 通用工具兼容 | `<产品名> — Compatible with ailink` | 第三方自声明兼容 [`aicli v1`](docs/architecture.md#aicli-与-gpio)；改动硬件或固件的衍生板须使用自有 USB VID/PID、`board` 与 `iManufacturer` |
+| 官方兼容性验证 | `ailink Verified` | **暂未开放**。未来仅以官网静态清单收录的具体型号、硬件修订、固件版本与实测报告为准，不由设备自声明生效 |
+| 官方出品与售后 | `ailink Official` | **当前暂无官方在售渠道**。任何第三方生产、代工或销售的成品均由对应卖方或生产方自行承担质量与售后责任，不得仅凭开源固件、复刻硬件或 USB 描述符宣称为官方出品 |
 
 ## 许可
 
-本仓原创代码和文档采用 [Apache-2.0](LICENSE)。[Arm CMSIS-DAP 参考实现](applications/dap/reference/README.md)和 [HPM SDK](https://github.com/hpmicro/rtt-pkg-hpm-sdk/blob/v1.10.0/LICENSE)遵循各自许可。[硬件设计](https://github.com/Huanfiy/ailink-hw-v2)采用 CERN-OHL-P-2.0。
+本仓原创代码和文档采用 [Apache-2.0](LICENSE)，署名声明见 [NOTICE](NOTICE)。[Arm CMSIS-DAP 参考实现](applications/dap/reference/README.md)和 [HPM SDK](https://github.com/hpmicro/rtt-pkg-hpm-sdk/blob/v1.10.0/LICENSE)遵循各自许可。[硬件设计](https://github.com/Huanfiy/ailink-hw-v2)采用 CERN-OHL-P-2.0。开源许可条款与上方品牌规则独立，Apache-2.0 §6 不授予除合理说明作品来源与保留 `NOTICE` 外的商标使用权。

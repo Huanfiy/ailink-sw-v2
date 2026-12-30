@@ -2,9 +2,9 @@
 
 <a id="cli"></a>
 
-## Linux 脚本调用
+## 仓内脚本入口
 
-有串口读写权限即可单独使用 [run.sh](run.sh)。`cli` 自动选择 V2 的控制口，发送一条 [aicli 命令](docs/architecture.md#aicli-与-gpio)：
+[run.sh](run.sh) 是本仓面向 V2 的开发、测试、升级与串口调用入口（不对外分发为独立脚本；日常使用和自动化直接打开原生 `aicli` 控制口即可）。在仓库根目录具备串口读写权限时，`cli` 自动选择本仓 V2 的控制口，发送一条 [aicli 命令](docs/architecture.md#aicli-与-gpio)：
 
 ```bash
 ./run.sh cli info
@@ -72,7 +72,7 @@ clang-tidy -p build common/image.c
 
 ## 通过 USB 更新 App
 
-板上已有 Boot 时，接上 USB-C，关闭控制口终端。空板或 Boot 损坏请走 [J6 首刷](#j6)。已有 `app.bin` 可直接在仓库根目录执行下列命令，替换为实际镜像路径：
+**USB 只更新 App。** 空板或 Boot 损坏请走 [J6 首刷](#j6)。板上已有可用的 Boot 时，接上 USB-C，关闭控制口终端，在仓库根目录执行：
 
 ```bash
 sudo apt install python3-venv lrzsz    # Debian / Ubuntu
@@ -81,7 +81,7 @@ sudo apt install python3-venv lrzsz    # Debian / Ubuntu
 
 看到 `verified App` 即表示同一块板已运行指定版本，可以开始实板测试。多块板在线时，给 `update` 和下方测试加 `--uid <V2序列号>`。
 
-[USB 升级](docs/architecture.md#一条命令完成升级)只更新 App，单槽不保留旧版。**断刷后重跑同一条 `update`**。
+[App 为单槽，不能回滚](docs/architecture.md#一条命令完成升级)。断刷后重跑同一条 `update`。
 
 ## 按改动选择实板测试
 
@@ -118,7 +118,13 @@ sudo apt install python3-venv lrzsz    # Debian / Ubuntu
 
 ## J6 首刷与故障取证
 
-按[五线接法](docs/validation.md#1-一次接线三条独立路径)连接 V1 与 V2，分别供电。需 `libusb`、`fuser`、V1 USB 和串口权限。这里的 `--uid` 选 **V1**。首次进 ISP 时自动下载先楫工具。
+下列命令使用 **V1 台架**，`--uid` 选 V1。两板分别经 USB 供电，V2 上电后再驱动信号。需 `libusb`、`fuser`、V1 USB 和串口权限。首次进 ISP 时自动下载先楫工具。普通 USB-TTL 的手动接法见 [J6 首刷实测](docs/validation.md#boot)。
+
+| V1（3.3 V 逻辑） | V2 背面 J6 |
+| --- | --- |
+| 串口 A TX / PC6、RX / PC7（`if00`） | 4 · UART0_RX、3 · UART0_TX |
+| PB0、PB1 | 6 · BOOT0、5 · RESETN（只拉低或释放） |
+| GND | 2 · GND；1 脚方盘为 3V3 参考，留空 |
 
 | 场景 | 命令 | 操作与结果 |
 | --- | --- | --- |
@@ -128,7 +134,7 @@ sudo apt install python3-venv lrzsz    # Debian / Ubuntu
 | 捕获日志和异常 | `./run.sh log` | 在复现前启动，监听 UART0；按 Ctrl+C 释放台架后再执行其他 J6 命令 |
 | 故障恢复测试 | `./run.sh test fault` | 需匹配当前 Debug 的 Boot 和 App。执行 10 次硬复位并注入 5 类故障，不烧写 |
 
-录制文件保存在 `build/runs/`。用 `./run.sh log <文件.uart>` 离线解码，符号取自 `build/symbols/<ID>/`。见[崩溃取证实测](docs/validation.md#3-无-jtag-的崩溃取证)。
+录制文件保存在 `build/runs/`。用 `./run.sh log <文件.uart>` 离线解码，符号取自 `build/symbols/<ID>/`。见[崩溃取证实测](docs/validation.md#fault)。
 
 ## 提交改动
 

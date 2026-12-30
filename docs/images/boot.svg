@@ -1,11 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="414" viewBox="0 0 1200 414" role="img" aria-labelledby="title desc">
   <title id="title">复位后的启动选择与 XPI0 分区</title>
-  <desc id="desc">BOOT1 为低时，BOOT0 高电平进入 ROM UART0 ISP，低电平进入常驻 Boot。收到升级请求、上次试启动失败或镜像无效时，Boot 枚举单 CDC 等待传包；否则启动 App，由 App 确认就绪。1 MiB Flash 中 Boot 占前八分之一，余下为单槽 App。</desc>
+  <desc id="desc">BOOT1 为低时，BOOT0 高电平进入 ROM UART0 ISP，低电平进入常驻 Boot。收到升级请求、上次试启动失败或镜像无效时，Boot 枚举单 CDC 等待传包；否则启动 App，由 App 确认就绪。1 MiB Flash 划分为 Boot 56 KiB、Factory 8 KiB、App 704 KiB 与 FS 256 KiB。</desc>
   <style>
     svg { font-family: Inter, 'Segoe UI', 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei', sans-serif; fill: #eff4fc }
     .label { font-size: 25px; font-weight: 700 }
     .sub { font-size: 20px; fill: #a8b8cd }
     .mono { font: 19px 'SFMono-Regular', Consolas, 'DejaVu Sans Mono', monospace; fill: #b1c2d7 }
+    .addr { font: 17px 'SFMono-Regular', Consolas, 'DejaVu Sans Mono', monospace; fill: #b1c2d7 }
     .line { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.7 }
   </style>
   <rect width="1200" height="414" rx="22" fill="#10141d"/>
@@ -53,14 +54,28 @@
   </g>
   <text x="1008" y="197" class="label">Boot CDC</text><text x="1008" y="227" class="sub">等待传包</text>
 
-  <!-- XPI0: 1088 units = 1024 KiB. The 136-unit Boot region is exactly 1/8. -->
+  <!-- XPI0 1 MiB schematic layout: Boot 56 KiB | Factory 8 KiB | App 704 KiB | FS 256 KiB. -->
   <path d="M40 264h1120" stroke="#2b3646" stroke-width="1.5"/>
-  <path d="M192 290H66q-10 0-10 10v41q0 10 10 10h126z" fill="#372b1f" stroke="#be8a48" stroke-width="2"/>
-  <path d="M192 290h942q10 0 10 10v41q0 10-10 10H192z" fill="#143437" stroke="#399698" stroke-width="2"/>
+  <path d="M236 290H66q-10 0-10 10v41q0 10 10 10h170z" fill="#372b1f" stroke="#be8a48" stroke-width="2"/>
+  <rect x="236" y="290" width="146" height="61" fill="#232936" stroke="#7d8da6" stroke-width="2"/>
+  <rect x="382" y="290" width="498" height="61" fill="#143437" stroke="#399698" stroke-width="2"/>
+  <path d="M880 290h254q10 0 10 10v41q0 10-10 10H880z" fill="#18283c" stroke="#5b8cc4" stroke-width="2"/>
   <g text-anchor="middle">
-    <text x="124" y="315" font-size="21" font-weight="700" fill="#f3bf72">Boot</text><text x="124" y="339" font-size="18" fill="#ecd2a5">128 KiB</text>
-    <text x="668" y="329" font-size="24" font-weight="600" fill="#70e0d7">App · 896 KiB · USB 可写</text>
+    <text x="146" y="316" font-size="20" font-weight="700" fill="#f3bf72">Boot</text>
+    <text x="146" y="339" font-size="16" fill="#ecd2a5">56 KiB</text>
+    <text x="309" y="316" font-size="20" font-weight="700" fill="#d8e2ef">Factory</text>
+    <text x="309" y="339" font-size="15" fill="#9eb0c7">8 KiB · 只读</text>
+    <text x="631" y="316" font-size="21" font-weight="700" fill="#70e0d7">App · 704 KiB</text>
+    <text x="631" y="339" font-size="16" fill="#9adbd6">USB YMODEM 可写</text>
+    <text x="1012" y="316" font-size="20" font-weight="700" fill="#88bcff">FS</text>
+    <text x="1012" y="339" font-size="16" fill="#aec9eb">256 KiB · 预留</text>
   </g>
-  <path d="M56 355v12m136-12v12m952-12v12" stroke="#8196ad" stroke-width="2"/>
-  <g class="mono"><text x="55" y="389">0x80000000</text><text x="191" y="389">0x80020000</text><text x="1145" y="389" text-anchor="end">0x80100000</text></g>
+  <path d="M56 355v12M236 355v12M382 355v12M880 355v12M1144 355v12" stroke="#8196ad" stroke-width="2"/>
+  <g class="addr">
+    <text x="56" y="389">0x80000000</text>
+    <text x="236" y="389" text-anchor="middle">0x8000E000</text>
+    <text x="382" y="389" text-anchor="middle">0x80010000</text>
+    <text x="880" y="389" text-anchor="middle">0x800C0000</text>
+    <text x="1144" y="389" text-anchor="end">0x80100000</text>
+  </g>
 </svg>
