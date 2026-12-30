@@ -28,6 +28,7 @@ jobs:
         run: |
           shellcheck run.sh
           PATH=/nonexistent /bin/bash run.sh cli --help
+          PATH=/nonexistent /bin/bash run.sh menuconfig --help
           ./run.sh flash --with-boot --help
           ./run.sh test upgrade --help
           test ! -e .venv
@@ -55,14 +56,5 @@ jobs:
           ./run.sh build
           ./run.sh build debug
           ./run.sh build loop
-      - name: Check App and Boot contexts for shared USB descriptors
-        shell: python
-        run: |
-          import json
-          from pathlib import Path
-          import shlex
-
-          db = json.loads(Path('build/compile_commands.json').read_text())
-          app, boot = [shlex.split(row['command']) for row in db if row['file'] == 'common/descriptors.c']
-          for flag in ('-D__RTTHREAD__', '-DAILINK_UART_LOOP'):
-              assert flag in app and flag not in boot, flag
+      - name: Toggle an RT-Thread kernel feature and verify Boot isolation
+        run: .venv/bin/python -m tests.build
