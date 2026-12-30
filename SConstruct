@@ -17,7 +17,8 @@ started = monotonic()
 header(mode, GCC_VERSION)
 cc = ARGUMENTS['cc']
 arch = ['-march=rv32imafc', '-mabi=ilp32f', '-mcmodel=medlow']
-maps = [f'{Path.cwd()}=.', f'{rtt}=rt-thread']
+# SCons passes in-tree sources as relative paths, external ones as absolute paths.
+maps = [f'{Path.cwd()}=.', f'{Dir(str(rtt)).path}=rt-thread']
 opt = (['-Og', '-fno-omit-frame-pointer', '-fno-optimize-sibling-calls', '-DAILINK_DEBUG']
        if mode == 'debug' else ['-Os', '-DNDEBUG'])
 base = Environment(
