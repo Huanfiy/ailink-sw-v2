@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ailink V2 — the serial CLI also works with this file alone.
+# ailink V2 host build, flash, update, CLI and test entrypoint.
 set -euo pipefail
 
 sys_tty=/sys/class/tty
@@ -58,16 +58,18 @@ request() {
 }
 
 cmd_cli() {
-    local LC_ALL=C uid=$1 line=$2 tty intf usb serial port reply
+    local LC_ALL=C uid=$1 line=$2 tty intf usb iface serial port reply
     local ids=()
     [[ $line =~ ^[[:print:]]{1,95}$ ]] || invalid 'expected one line of 1–95 printable ASCII characters'
     [[ $line != 'fw update' ]] || invalid 'use ./run.sh update app.bin to validate the image before rebooting'
 
-    # Match the USB interface, not iProduct: all three CDC names contain CLI-if04.
+    # Match the USB interface first word, not iProduct: all three CDC names contain CLI-if04.
     for tty in "$sys_tty"/ttyACM*; do
         intf=$tty/device
         usb=$intf/..
-        [[ -r $intf/interface && $(<"$intf/interface") == aicli &&
+        [[ -r $intf/interface ]] || continue
+        iface=$(<"$intf/interface")
+        [[ ( $iface == aicli || $iface == 'aicli '* ) &&
            $(<"$usb/idVendor") == 1209 && $(<"$usb/idProduct") == a152 &&
            $(<"$usb/manufacturer") == ailink ]] || continue
         serial=$(<"$usb/serial")
@@ -92,28 +94,36 @@ checkout() {
     [[ -f requirements.txt && -f tools/build/prepare.py ]] || die 'developer commands require the full ailink checkout'
 }
 
-# Only developer tasks need Python. Pin each task's dependencies from one file.
+# Cache capabilities independently: switching commands must not reinstall a combination.
 run_py() {
-    local module=$1 deps=$2 stamp=.venv/.deps-${2// /-}
-    local packages
+    local module=$1 groups=$2 group stamp packages
     shift 2
     checkout
     export PYTHONDONTWRITEBYTECODE=1
     if [[ ! -x .venv/bin/python || ! -x .venv/bin/pip ]]; then
-        python3 -m venv .venv >&2
+        python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))' || die 'Python 3.10+ is required'
+        echo 'Creating Python environment in .venv …' >&2
+        python3 -m venv .venv >&2 || die 'cannot create .venv; on Debian/Ubuntu install python3-venv'
     fi
-    if ! cmp -s requirements.txt "$stamp"; then
-        read -r -a packages <<< "$deps"
+    for group in $groups; do
+        stamp=.venv/.deps-$group
+        cmp -s requirements.txt "$stamp" && continue
+        case $group in
+            build) packages=(SCons kconfiglib pyelftools) ;;
+            host)  packages=(pyserial pyelftools) ;;
+            usb)   packages=(pyusb) ;;
+        esac
+        echo "Installing ${packages[*]} in .venv …" >&2
         .venv/bin/python -m pip --disable-pip-version-check install -q --no-cache-dir \
-            -c requirements.txt "${packages[@]}" >&2
+            -c requirements.txt "${packages[@]}" >&2 || die "cannot install $group dependencies; check pip output above"
         cp requirements.txt "$stamp"
-    fi
+    done
     exec .venv/bin/python -m "$module" "$@"
 }
 
 main() {
     local action=${1-help} arg uid='' seconds='' with_boot='' paired='' cross='' dap='' verbose='' file='' mode
-    local args=() build_deps='SCons pyelftools kconfiglib'
+    local args=()
     case $action in
         help|-h|--help) usage main; return ;;
         cli|build|menuconfig|clean|flash|update|log) ;;
@@ -162,8 +172,8 @@ main() {
             (( ${#args[@]} <= 1 )) || invalid 'expected one build mode'
             mode=${args[0]-release}
             case $action:$mode in
-                build:release|build:debug|build:loop) run_py tools.build.prepare "$build_deps" "$mode" "$verbose" ;;
-                flash:release|flash:debug) run_py tools.host.flash "$build_deps pyserial pyusb" "$uid" "$mode" "$with_boot" ;;
+                build:release|build:debug|build:loop) run_py tools.build.prepare build "$mode" "$verbose" ;;
+                flash:release|flash:debug) run_py tools.host.flash 'build host usb' "$uid" "$mode" "$with_boot" ;;
                 *) invalid "unknown $action mode: $mode" ;;
             esac
             return ;;
@@ -183,7 +193,7 @@ main() {
     esac
 
     case $action in
-        menuconfig) run_py tools.build.config kconfiglib ;;
+        menuconfig) run_py tools.build.config build ;;
         clean)
             checkout
             [[ ! -L build ]] || die 'refusing to clean through a build symlink'
@@ -192,23 +202,23 @@ main() {
             local ok=OK
             if [[ -t 1 && -z ${NO_COLOR-} && ${TERM-} != dumb ]]; then ok=$'\033[1;32mOK\033[0m'; fi
             echo "$ok  Cleaned release, debug, loop and SCons cache" ;;
-        update) run_py tools.host.update pyserial "$uid" "$file" ;;
+        update) run_py tools.host.update host "$uid" "$file" ;;
         log)
-            local deps=pyelftools
-            if [[ -z $file ]]; then deps+=' pyserial pyusb'; fi
+            local deps=host
+            if [[ -z $file ]]; then deps+=' usb'; fi
             run_py tools.host.dump "$deps" "$uid" "$file" ;;
-        offline) run_py unittest 'pyelftools pyserial' discover -s tests/offline ;;
-        usb) run_py tests.hil.descriptors 'pyserial pyusb' "$uid" ;;
-        dap) run_py tests.hil.dap 'pyserial pyusb' "$uid" "${seconds:-0}" ;;
-        gpio) run_py tests.hil.gpio pyserial "$uid" "$paired" ;;
+        offline) run_py unittest host discover -s tests/offline ;;
+        usb) run_py tests.hil.descriptors 'host usb' "$uid" ;;
+        dap) run_py tests.hil.dap 'host usb' "$uid" "${seconds:-0}" ;;
+        gpio) run_py tests.hil.gpio host "$uid" "$paired" ;;
         uart)
             [[ ! $seconds =~ ^0+$ ]] || invalid '--seconds must be positive'
-            run_py tests.hil.uart "pyserial${dap:+ pyusb}" "$uid" "$cross" "${seconds:-60}" "$dap" ;;
-        rom) run_py tools.host.rom pyusb "$uid" ;;
-        fault) run_py tests.hil.fault "$build_deps pyserial pyusb" "$uid" ;;
+            run_py tests.hil.uart "host${dap:+ usb}" "$uid" "$cross" "${seconds:-60}" "$dap" ;;
+        rom) run_py tools.host.rom usb "$uid" ;;
+        fault) run_py tests.hil.fault 'build host usb' "$uid" ;;
         upgrade)
             [[ -n $uid ]] || invalid 'test upgrade requires --uid V2_SERIAL'
-            run_py tests.hil.upgrade pyserial "$uid" "$file" ;;
+            run_py tests.hil.upgrade host "$uid" "$file" ;;
     esac
 }
 
