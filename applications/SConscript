@@ -14,7 +14,7 @@ if not (startup / 'startup.c').is_file():
 
 if mode == 'loop':
     env.Append(CPPDEFINES=['AILINK_UART_LOOP'])
-env.Append(CPPPATH=[str(config), str(cpu), 'applications/dap', 'applications/dap/reference',
+env.Append(CPPPATH=[str(config), str(cpu), 'applications', 'applications/dap', 'applications/dap/reference',
                     'board/dap', 'applications/usb_bridge', 'applications/diag'],
            LINKFLAGS=['-Wl,--wrap=SW_handler', '-Wl,--wrap=usbd_initialize'])
 

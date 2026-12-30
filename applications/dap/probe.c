@@ -115,9 +115,11 @@ static bool process(uint8_t *request, uint32_t *last_session)
             return true;
         }
     }
-    uint16_t length = probe_execute(request, size, tx[j], limit);
+    bool reboot = false;
+    uint16_t length = probe_execute(request, size, tx[j], limit, session, &reboot);
     if (!connect) state = board_usb_lock();
-    if (session == control_session() && mps) {
+    bool queued = session == control_session() && mps;
+    if (queued) {
         bool idle = inq.head == inq.tail;
         inq.len[j] = length;
         ++inq.head;
@@ -126,6 +128,24 @@ static bool process(uint8_t *request, uint32_t *last_session)
         PORT_OFF();
     }
     board_usb_unlock(state);
+    if (queued && reboot) {
+        for (int i = 0; i < 500; ++i) {
+            state = board_usb_lock();
+            bool done = session != control_session() || !mps || inq.head == inq.tail;
+            board_usb_unlock(state);
+            if (done) break;
+            rt_thread_mdelay(1);
+        }
+        state = board_usb_lock();
+        bool ready = session == control_session() && mps && inq.head == inq.tail;
+        board_usb_unlock(state);
+        if (ready) {
+            rt_thread_mdelay(40);
+            state = board_usb_lock();
+            if (session == control_session()) control_restart(true);
+            board_usb_unlock(state);
+        }
+    }
     return true;
 }
 
@@ -146,7 +166,7 @@ bool probe_start(void)
     static struct usbd_endpoint in = { .ep_addr = DAP_IN, .ep_cb = in_done };
     static struct usbd_endpoint out = { .ep_addr = DAP_OUT, .ep_cb = out_done };
     static struct rt_thread thread;
-    static rt_align(16) uint8_t stack[3072];
+    static rt_align(16) uint8_t stack[4096];
     DAP_Setup();
     usbd_add_endpoint(0, &in);
     usbd_add_endpoint(0, &out);

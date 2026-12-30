@@ -141,6 +141,7 @@
 ![两个请求的相对时序：执行 A 时收取 B，回传 A 时执行 B，最后回传 B](images/dap.svg)
 
 - **包边界**：先[检查请求与最大应答长度](../applications/dap/command.c)，再调用 [Arm 参考核心](../applications/dap/reference/README.md)。OUT 槽满时 NAK；DAP 满包不补 CDC 式 ZLP。只支持 SWD，不宣告原子命令队列、JTAG 或 SWO。
+- **WebUSB `aicli` 复用通道**：`ID_DAP_Vendor0`（`0x80`）在同一 WinUSB 批量接口上承载 `aicli` 分帧命令（`[0x80, flags, payload...]`，`START=0x01`、`END=0x02`、`NEXT=0x04`，bit 4–6 携带 3 位滚动序号并在应答回显以排空残留旧包；应答 `[0x80, rsp_flags, chunk...]`，`MORE=0x01`、`ERR=0x80`），复用同一份 `aicli_execute()` 实现。HS（512 B）下全部命令单包往返，FS（64 B）自动分片；供浏览器 WebUSB 按单设备直连，避开 WebSerial 无法区分多 CDC 接口的限制。
 - **复位与中止**：`TransferAbort` 在 ISR 直接置位。`Connect` 在短临界区内核对会话并使能引脚，防止旧请求在 USB 复位后重新驱动目标。
 - **引脚**：[SWD 移植](../board/dap/DAP_config.h)用 GPIO SET、CLEAR 和 OE 控制 SWCLK / SWDIO。nRESET 为开漏，只拉低或释放。断开探针、USB 复位或反初始化时释放三脚。`mcycle` 延时期间允许中断，实际时钟受 GPIO 开销和抢占影响。
 

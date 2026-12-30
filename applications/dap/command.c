@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #include <string.h>
 #include "DAP_config.h"
+#include "aicli.h"
+#include "cli_line.h"
 #include "control.h"
 #include "image.h"
 #include "probe.h"
@@ -78,8 +80,115 @@ static bool fits(const uint8_t *p, unsigned size, unsigned mps)
     }
 }
 
-uint16_t probe_execute(const uint8_t *request, uint16_t size, uint8_t *reply, uint16_t mps)
+static struct {
+    uint32_t session;
+    cli_line_t line;
+    bool building;
+    char reply[CONTROL_PACKET];
+    uint16_t reply_len;
+    uint16_t reply_pos;
+    bool reboot;
+} vendor;
+
+static uint16_t vendor_err(uint8_t *reply, uint8_t seq)
 {
+    vendor.building = false;
+    vendor.line = (cli_line_t){0};
+    vendor.reply_len = 0;
+    vendor.reply_pos = 0;
+    vendor.reboot = false;
+    reply[0] = ID_DAP_Vendor0;
+    reply[1] = (uint8_t)(AICLI_DAP_RSP_ERR | seq);
+    return 2;
+}
+
+static uint16_t vendor_reply_chunk(uint8_t *reply, uint16_t mps, uint8_t seq, bool *reboot)
+{
+    uint16_t avail = (uint16_t)(vendor.reply_len - vendor.reply_pos);
+    uint16_t max_chunk = (uint16_t)(mps - 2);
+    uint16_t chunk = avail < max_chunk ? avail : max_chunk;
+    if (chunk) memcpy(reply + 2, vendor.reply + vendor.reply_pos, chunk);
+    vendor.reply_pos = (uint16_t)(vendor.reply_pos + chunk);
+    bool more = vendor.reply_pos < vendor.reply_len;
+    reply[0] = ID_DAP_Vendor0;
+    reply[1] = (uint8_t)((more ? AICLI_DAP_RSP_MORE : 0U) | seq);
+    if (!more) {
+        *reboot = vendor.reboot;
+        vendor.reboot = false;
+        vendor.reply_len = 0;
+        vendor.reply_pos = 0;
+    }
+    return (uint16_t)(2 + chunk);
+}
+
+static uint16_t vendor_aicli(const uint8_t *request, uint16_t size, uint8_t *reply, uint16_t mps,
+                             uint32_t session, bool *reboot)
+{
+    if (size < 2 || mps < 3) {
+        reply[0] = ID_DAP_Invalid;
+        return 1;
+    }
+    if (vendor.session != session) {
+        memset(&vendor, 0, sizeof(vendor));
+        vendor.session = session;
+    }
+    uint8_t seq = (uint8_t)(request[1] & AICLI_DAP_SEQ_MASK);
+    uint8_t flags = (uint8_t)(request[1] & ~AICLI_DAP_SEQ_MASK);
+    if (flags & ~(AICLI_DAP_REQ_START | AICLI_DAP_REQ_END | AICLI_DAP_REQ_NEXT)) {
+        return vendor_err(reply, seq);
+    }
+    if (flags & AICLI_DAP_REQ_NEXT) {
+        if (flags != AICLI_DAP_REQ_NEXT || size != 2 || vendor.reply_pos >= vendor.reply_len) {
+            return vendor_err(reply, seq);
+        }
+        return vendor_reply_chunk(reply, mps, seq, reboot);
+    }
+    if (flags & AICLI_DAP_REQ_START) {
+        vendor.line = (cli_line_t){0};
+        vendor.building = true;
+        vendor.reply_len = 0;
+        vendor.reply_pos = 0;
+        vendor.reboot = false;
+    } else if (!vendor.building) {
+        return vendor_err(reply, seq);
+    }
+    if (!(flags & (AICLI_DAP_REQ_START | AICLI_DAP_REQ_END)) && size == 2) {
+        return vendor_err(reply, seq);
+    }
+    for (uint16_t i = 2; i < size; ++i) {
+        uint8_t ch = request[i];
+        if (ch < 32 || ch > 126 || vendor.line.used == sizeof(vendor.line.text) - 1) {
+            vendor.line.invalid = true;
+        } else {
+            vendor.line.text[vendor.line.used++] = (char)ch;
+        }
+    }
+    if (!(flags & AICLI_DAP_REQ_END)) {
+        reply[0] = ID_DAP_Vendor0;
+        reply[1] = seq;
+        return 2;
+    }
+    vendor.line.text[vendor.line.used] = '\0';
+    bool invalid = vendor.line.invalid || vendor.line.used == 0;
+    vendor.building = false;
+    bool pending_reboot = false;
+    size_t n = aicli_execute(vendor.line.text, invalid, session, vendor.reply, sizeof(vendor.reply),
+                             &pending_reboot);
+    vendor.line = (cli_line_t){0};
+    if (n > sizeof(vendor.reply)) n = sizeof(vendor.reply);
+    vendor.reply_len = (uint16_t)n;
+    vendor.reply_pos = 0;
+    vendor.reboot = pending_reboot;
+    return vendor_reply_chunk(reply, mps, seq, reboot);
+}
+
+uint16_t probe_execute(const uint8_t *request, uint16_t size, uint8_t *reply, uint16_t mps,
+                       uint32_t session, bool *reboot)
+{
+    *reboot = false;
+    if (size && request[0] == ID_DAP_Vendor0) {
+        return vendor_aicli(request, size, reply, mps, session, reboot);
+    }
     if (!fits(request, size, mps)) {
         reply[0] = ID_DAP_Invalid;
         return 1;

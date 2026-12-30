@@ -38,6 +38,110 @@ static void lines(void)
     assert(cli_feed(&line, '\n') == LINE_READY && !strcmp(line.text, "info"));
 }
 
+static unsigned vendor_exec_calls;
+
+uint32_t DAP_ProcessCommand(const uint8_t *req, uint8_t *rsp)
+{
+    (void)req;
+    rsp[0] = ID_DAP_Invalid;
+    return 1;
+}
+
+size_t aicli_execute(const char *line, bool invalid, uint32_t session,
+                     char *reply, size_t size, bool *reboot)
+{
+    (void)session;
+    ++vendor_exec_calls;
+    *reboot = false;
+    if (invalid) return (size_t)snprintf(reply, size, "ERR line\r\n");
+    if (!strcmp(line, "info")) {
+        return (size_t)snprintf(reply, size,
+                                "OK board=ailink-v2 uid=0123456789ABCDEF0123456789ABCDEF build=0123456789abcdef\r\n");
+    }
+    if (!strcmp(line, "fw update")) {
+        *reboot = true;
+        return (size_t)snprintf(reply, size, "OK reboot=boot\r\n");
+    }
+    return (size_t)snprintf(reply, size, "OK echo=%s\r\n", line);
+}
+
+static void vendor_packets(void)
+{
+    uint8_t req[128], rsp[512];
+    bool reboot = false;
+
+    // HS (512 B) single-packet request and reply with sequence tag echo.
+    req[0] = ID_DAP_Vendor0;
+    req[1] = AICLI_DAP_REQ_START | AICLI_DAP_REQ_END | 0x30U;
+    memcpy(req + 2, "info", 4);
+    uint16_t n = probe_execute(req, 6, rsp, 512, 1, &reboot);
+    assert(n > 64 && rsp[0] == ID_DAP_Vendor0 && rsp[1] == 0x30U && !reboot);
+    assert(!memcmp(rsp + 2, "OK board=ailink-v2 ", 19));
+
+    // FS (64 B) multi-chunk request (>62 B) and multi-chunk reply (>62 B).
+    char long_cmd[81];
+    memset(long_cmd, 'x', 80);
+    long_cmd[80] = '\0';
+    req[0] = ID_DAP_Vendor0;
+    req[1] = AICLI_DAP_REQ_START | 0x10U;
+    memcpy(req + 2, long_cmd, 62);
+    n = probe_execute(req, 64, rsp, 64, 1, &reboot);
+    assert(n == 2 && rsp[0] == ID_DAP_Vendor0 && rsp[1] == 0x10U && !reboot);
+
+    req[1] = AICLI_DAP_REQ_END | 0x20U;
+    memcpy(req + 2, long_cmd + 62, 18);
+    n = probe_execute(req, 20, rsp, 64, 1, &reboot);
+    assert(n == 64 && rsp[0] == ID_DAP_Vendor0 && rsp[1] == (AICLI_DAP_RSP_MORE | 0x20U) && !reboot);
+
+    char assembled[128] = {0};
+    memcpy(assembled, rsp + 2, 62);
+    req[1] = AICLI_DAP_REQ_NEXT | 0x30U;
+    n = probe_execute(req, 2, rsp, 64, 1, &reboot);
+    assert(n > 2 && rsp[0] == ID_DAP_Vendor0 && rsp[1] == 0x30U && !reboot);
+    memcpy(assembled + 62, rsp + 2, n - 2);
+    assert(!strncmp(assembled, "OK echo=", 8) && strlen(assembled) == 8 + 80 + 2);
+
+    // Extra NEXT with no remaining reply must fail cleanly and echo seq.
+    req[1] = AICLI_DAP_REQ_NEXT | 0x40U;
+    n = probe_execute(req, 2, rsp, 64, 1, &reboot);
+    assert(n == 2 && rsp[0] == ID_DAP_Vendor0 && rsp[1] == (AICLI_DAP_RSP_ERR | 0x40U));
+
+    // Malformed mid-command packet must reset partial state so later END cannot execute it.
+    req[1] = AICLI_DAP_REQ_START | 0x50U;
+    memcpy(req + 2, "fw ", 3);
+    assert(probe_execute(req, 5, rsp, 64, 1, &reboot) == 2 && rsp[1] == 0x50U);
+    req[1] = 0x08U | 0x60U; // unknown reserved flag bit
+    n = probe_execute(req, 2, rsp, 64, 1, &reboot);
+    assert(n == 2 && rsp[0] == ID_DAP_Vendor0 && rsp[1] == (AICLI_DAP_RSP_ERR | 0x60U));
+    req[1] = AICLI_DAP_REQ_END | 0x70U;
+    memcpy(req + 2, "update", 6);
+    n = probe_execute(req, 8, rsp, 64, 1, &reboot);
+    assert(n == 2 && rsp[0] == ID_DAP_Vendor0 && rsp[1] == (AICLI_DAP_RSP_ERR | 0x70U) && !reboot);
+
+    // Embedded newline injection must poison the line and never execute as two commands.
+    req[1] = AICLI_DAP_REQ_START | AICLI_DAP_REQ_END;
+    memcpy(req + 2, "info\nfw update", 14);
+    n = probe_execute(req, 16, rsp, 512, 1, &reboot);
+    assert(n == 12 && rsp[0] == ID_DAP_Vendor0 && rsp[1] == 0 && !reboot);
+    assert(!memcmp(rsp + 2, "ERR line\r\n", 10));
+
+    // Session change resets in-progress request.
+    req[1] = AICLI_DAP_REQ_START;
+    memcpy(req + 2, "inf", 3);
+    assert(probe_execute(req, 5, rsp, 64, 1, &reboot) == 2 && rsp[1] == 0);
+    req[1] = AICLI_DAP_REQ_END;
+    memcpy(req + 2, "o", 1);
+    n = probe_execute(req, 3, rsp, 64, 2, &reboot);
+    assert(n == 2 && rsp[0] == ID_DAP_Vendor0 && rsp[1] == AICLI_DAP_RSP_ERR);
+
+    // fw update commits reboot flag on final chunk.
+    req[1] = AICLI_DAP_REQ_START | AICLI_DAP_REQ_END;
+    memcpy(req + 2, "fw update", 9);
+    n = probe_execute(req, 11, rsp, 512, 2, &reboot);
+    assert(n == 18 && rsp[0] == ID_DAP_Vendor0 && rsp[1] == 0 && reboot);
+    assert(!memcmp(rsp + 2, "OK reboot=boot\r\n", 16));
+}
+
 static void packets(void)
 {
     uint8_t block[] = {ID_DAP_TransferBlock, 0, 127, 0, 2};
@@ -51,6 +155,7 @@ static void packets(void)
     uint8_t stamp[11] = {ID_DAP_Transfer, 0, 8};
     memset(stamp + 3, DAP_TRANSFER_TIMESTAMP | DAP_TRANSFER_RnW, 8);
     assert(!fits(stamp, 11, 64) && fits(stamp, 11, 512));
+    vendor_packets();
 }
 
 static uint8_t image[APP_SIZE], slot[APP_SIZE], reply_code;

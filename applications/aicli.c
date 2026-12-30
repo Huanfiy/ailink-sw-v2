@@ -47,6 +47,37 @@ static const char *help_usage(const char *cmd)
     return "ERR unknown try=help\r\n";
 }
 
+size_t aicli_execute(const char *line, bool invalid, uint32_t session,
+                     char *reply, size_t size, bool *reboot)
+{
+    *reboot = false;
+    if (invalid) {
+        rt_snprintf(reply, size, "ERR line\r\n");
+    } else if (!strcmp(line, "help")) {
+        rt_snprintf(reply, size, "OK commands=help,info,caps,about,stat,gpio,fw usage=help <cmd>\r\n");
+    } else if (!strncmp(line, "help ", 5)) {
+        rt_snprintf(reply, size, "%s", help_usage(line + 5));
+    } else if (!strcmp(line, "info")) {
+        rt_snprintf(reply, size, "OK board=ailink-v2 uid=%s build=%s\r\n", control_uid(), build_id);
+    } else if (!strcmp(line, "caps")) {
+        rt_snprintf(reply, size, "OK proto=ailink/1 uart=2 gpio=8 swd=1\r\n");
+    } else if (!strcmp(line, "about")) {
+        rt_snprintf(reply, size, "OK project=ailink author=huan url=https://ailink.huanfly.com\r\n");
+    } else if (!strcmp(line, "stat")) {
+        diag_stat(reply, size, -1);
+    } else if (!strcmp(line, "stat 0") || !strcmp(line, "stat 1")) {
+        diag_stat(reply, size, line[5] - '0');
+    } else if (!strncmp(line, "gpio ", 5)) {
+        gpio_command(line + 5, reply, size, session);
+    } else if (!strcmp(line, "fw update")) {
+        rt_snprintf(reply, size, "OK reboot=boot\r\n");
+        *reboot = true;
+    } else {
+        rt_snprintf(reply, size, "ERR unknown try=help\r\n");
+    }
+    return strlen(reply);
+}
+
 static void respond(const char *line, bool invalid, uint32_t session)
 {
     char reply[CONTROL_PACKET];
@@ -55,32 +86,9 @@ static void respond(const char *line, bool invalid, uint32_t session)
         rt_thread_mdelay(1);
     }
     if (session != control_session()) return;
-    if (invalid) {
-        strcpy(reply, "ERR line\r\n");
-    } else if (!strcmp(line, "help")) {
-        strcpy(reply, "OK commands=help,info,caps,about,stat,gpio,fw usage=help <cmd>\r\n");
-    } else if (!strncmp(line, "help ", 5)) {
-        strcpy(reply, help_usage(line + 5));
-    } else if (!strcmp(line, "info")) {
-        rt_snprintf(reply, sizeof(reply), "OK board=ailink-v2 uid=%s build=%s\r\n", control_uid(), build_id);
-    } else if (!strcmp(line, "caps")) {
-        strcpy(reply, "OK proto=ailink/1 uart=2 gpio=8 swd=1\r\n");
-    } else if (!strcmp(line, "about")) {
-        strcpy(reply, "OK project=ailink author=huan url=https://ailink.huanfly.com\r\n");
-    } else if (!strcmp(line, "stat")) {
-        diag_stat(reply, sizeof(reply), -1);
-    } else if (!strcmp(line, "stat 0") || !strcmp(line, "stat 1")) {
-        diag_stat(reply, sizeof(reply), line[5] - '0');
-    } else if (!strncmp(line, "gpio ", 5)) {
-        gpio_command(line + 5, reply, sizeof(reply), session);
-    } else if (!strcmp(line, "fw update")) {
-        strcpy(reply, "OK reboot=boot\r\n");
-        update = true;
-    } else {
-        strcpy(reply, "ERR unknown try=help\r\n");
-    }
+    size_t len = aicli_execute(line, invalid, session, reply, sizeof(reply), &update);
     uint32_t irq = board_usb_lock();
-    bool queued = session == control_session() && control_write(reply, strlen(reply));
+    bool queued = session == control_session() && control_write(reply, len);
     board_usb_unlock(irq);
     if (!queued || !update) {
         return;
