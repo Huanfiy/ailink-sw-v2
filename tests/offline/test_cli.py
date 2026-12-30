@@ -8,9 +8,6 @@ import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
-
-from tools.build import prepare
 
 UID = 'A' * 32
 INFO = f'OK board=ailink-v2 uid={UID} build=0123456789abcdef'
@@ -172,28 +169,3 @@ class Commands(unittest.TestCase):
         master, _ = self.board('ttyACM2', UID)
         for reply in ('ERR args\r\n', 'OK part'):
             self.exchange(master, ['stat'], [('info', INFO + '\n'), ('stat', reply)], status=1)
-
-    def test_toolchain_selection(self):
-        system = self.root / 'riscv64-unknown-elf-gcc'
-        bundled = self.root / 'toolchain' / 'bin' / system.name
-
-        def install(path, version=prepare.GCC_VERSION):
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(f'#!/bin/sh\necho {version}\n')
-            path.chmod(0o755)
-
-        with (patch.dict(os.environ, self.env, clear=True),
-              patch.object(prepare, 'GCC', self.root / 'toolchain'),
-              patch.object(prepare, 'archive', side_effect=lambda *_: install(bundled)) as download):
-            with self.assertRaises(FileNotFoundError):
-                prepare.cross_tool('addr2line')
-            install(system)
-            self.assertEqual(prepare.compiler(), str(system))
-            download.assert_not_called()
-
-            install(system, '13.2.0')
-            self.assertEqual(prepare.compiler(), str(bundled))
-            os.environ['CROSS_COMPILE'] = 'riscv64-unknown-elf-'
-            with self.assertRaisesRegex(ValueError, '13.2.0'):
-                prepare.compiler()
-            download.assert_called_once()

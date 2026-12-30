@@ -29,16 +29,17 @@ sudo apt install python3-venv build-essential git curl unzip
 
 `./run.sh build` 默认增量构建。无需重编时显示 `Up to date`，仍列出两个镜像的路径、构建 ID 和内存占用。`./run.sh clean` 清理 Release、Debug、Loop 产物、编译数据库和 SCons 缓存，保留 `build/runs/`、`build/symbols/`、`packages/` 和 `.venv/`。
 
-开发命令按需将 [Python 依赖](requirements.txt) 装到 `.venv`。构建时优先复用已有工具链，缺少的 GCC、RT-Thread v5.2.2 和 HPM SDK 自动下载到 `packages/`。
+开发命令按需将 [Python 依赖](requirements.txt) 装到 `.venv`。首次构建自动将所需的 GCC、RT-Thread v5.2.2 和 HPM SDK 下载到 `packages/`，后续直接复用。
 
 <details>
-<summary>构建模式、容量报告与本机工具链</summary>
+<summary>构建模式、容量报告与项目工具链</summary>
 
 - `./run.sh build` 默认构建 Release（`-Os`）。`./run.sh build debug` 使用 `-Og`，保留帧指针并启用 J6 故障注入。加 `-v` 查看编译命令。
 - Flash 按[分区](board/layout.py)起点到镜像末尾计算，Boot 包含 BIN 前的 1 KiB 保留区。ILM、DLM 分别统计链接时占用（含对齐和预留栈），不是运行时峰值。
 - `build/<模式>/` 中还有 ELF、MAP 和 `images.json`。清单列出载入地址、入口、长度、构建 ID 和 SHA-256。用 `./run.sh cli info` 查看板上 App 的构建 ID。
-- [工具链选择](tools/build/prepare.py)：`CROSS_COMPILE` 指定的前缀 → `packages/` 已下载的工具链 → `PATH` 中的 `riscv64-unknown-elf-gcc` 10.2.0。找不到匹配版本时才下载 [GCC 10.2.0](https://github.com/RT-Thread/toolchains-ci/releases/tag/v1.4)（约 460 MB）。显式指定的工具链有误时直接报错。
-- 工具链需支持 `rv32imafc/ilp32f`、newlib-nano 和 nosys。复用本机 RT-Thread 时，将 `RTT_ROOT` 指向完整的 v5.2.2 源码根目录。若本地 `packages/rt-thread-v5.2.2` 缓存缺少构建工具或组件，移走该目录后重试。
+- 固件使用 [先楫 GCC 13.2.0（2023.10.18）](https://github.com/hpmicro/riscv-gnu-toolchain/releases/tag/2023.10.18) 的 Linux x86-64 包（约 130 MiB），目标 `rv32imafc_zicsr_zifencei/ilp32f`，链接 Newlib-nano 和 nosys，不启用 B 扩展。
+- 编译和故障解码只用 `packages/` 中同一套工具链。[依赖脚本](tools/build/prepare.py)下载时校验整包 SHA-256，构建时核对 GCC 驱动和目标 `libc_nano.a`。缓存校验失败时移走对应工具链目录再重试。
+- 复用本机 RT-Thread 时，将 `RTT_ROOT` 指向完整的 v5.2.2 源码根目录。若本地 `packages/rt-thread-v5.2.2` 缓存缺少构建工具或组件，移走该目录后重试。
 
 </details>
 

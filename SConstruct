@@ -5,7 +5,7 @@ from time import monotonic
 
 from SCons.Node import up_to_date
 from tools.build.images import emit, seal
-from tools.build.prepare import GCC_VERSION, SDK
+from tools.build.prepare import ARCH as arch, GCC_VERSION, SDK
 from tools.build.report import header, report
 
 mode = ARGUMENTS['mode']
@@ -17,15 +17,14 @@ started = monotonic()
 header(mode, GCC_VERSION)
 
 cc = ARGUMENTS['cc']
-arch = ['-march=rv32imafc', '-mabi=ilp32f', '-mcmodel=medlow']
-# SCons passes in-tree sources as relative paths, external ones as absolute paths.
-maps = [f'{Path.cwd()}=.', f'{Dir(str(rtt)).path}=rt-thread']
+# DWARF contributes to the build ID. Keep local paths out of the ELF.
+maps = [f'{Path.cwd()}=.', f'{Dir(str(rtt)).path}=rt-thread', f'{Path(cc).parents[1]}=toolchain']
 opt = (['-Og', '-fno-omit-frame-pointer', '-fno-optimize-sibling-calls', '-DAILINK_DEBUG']
        if mode == 'debug' else ['-Os', '-DNDEBUG'])
 base = Environment(
     ENV={'PATH': os.environ['PATH'], 'SOURCE_DATE_EPOCH': os.environ.get('SOURCE_DATE_EPOCH', '0')},
     CC=cc, AS=cc, LINK=cc,
-    # GCC 10 does not pass -ffile-prefix-map to GAS for preprocessed .S files.
+    # Map preprocessed .S paths in GAS as well.
     ASFLAGS=arch + ['-Wa,--debug-prefix-map,' + item for item in maps] + ['-g'],
     CCFLAGS=arch + ['-ffile-prefix-map=' + item for item in maps] + opt + [
         '-g', '-std=gnu11', '-ffunction-sections', '-fdata-sections', '-fno-common',

@@ -1,27 +1,21 @@
 """Fetch pinned build inputs on first use. Publish only complete, verified directories."""
 
+import hashlib
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
 PACKAGES = Path('packages')
 SDK = PACKAGES / 'rtt-pkg-hpm-sdk-1.10.0'
-GCC_VERSION = '10.2.0'
-GCC = PACKAGES / f'riscv64-unknown-elf-toolchain-{GCC_VERSION}-2020.12.8-x86_64-linux-ubuntu14'
+GCC_VERSION = '13.2.0'
+GCC = PACKAGES / 'rv32imac_zicsr_zifencei_multilib_b_ext-linux'
+ARCH = ['-march=rv32imafc_zicsr_zifencei', '-mabi=ilp32f', '-mcmodel=medlow']
+GCC_SHA256 = '8159b4998c03490985a2cdb1dfb7ffe4fa6318651fab05f5a1b28f7c1eebc540'
+NANO_SHA256 = '69303e523a91d197e6b29df8d41e385e00ee3c6c29a4cea837f7f98b9863ebbc'
 RTT = PACKAGES / 'rt-thread-v5.2.2'
 HPM = PACKAGES / 'HPMicro_Manufacturing_Tool_v0.7.0'
-
-
-def cross_tool(name):
-    prefix = os.environ.get('CROSS_COMPILE')
-    tool = (prefix or 'riscv64-unknown-elf-') + name
-    path = None if prefix else f"{GCC}/bin:{os.environ['PATH']}"
-    if found := shutil.which(tool, path=path):
-        return found
-    raise FileNotFoundError(f'{tool} not found; check CROSS_COMPILE')
 
 
 def archive(dest, url, digest):
@@ -71,20 +65,20 @@ def fetch_rt_thread():
         src.rename(RTT)
 
 
+def cross_tool(name):
+    archive(GCC, f'https://github.com/hpmicro/riscv-gnu-toolchain/releases/download/2023.10.18/{GCC.name}.tar.gz',
+            '550e867c86d14e0a1fddfde4d9316f7485a396474311c5d8ab61ebff5492ce17')
+    return (GCC / 'bin' / f'riscv32-unknown-elf-{name}').resolve()
+
+
 def compiler():
-    try:
-        cc = cross_tool('gcc')
-        version = subprocess.check_output([cc, '-dumpfullversion'], text=True).strip()
-        if version != GCC_VERSION:
-            raise ValueError(f'{cc}: expected GCC {GCC_VERSION}, got {version}')
-        return cc
-    except (OSError, ValueError, subprocess.CalledProcessError):
-        # Only a PATH candidate may be replaced by a download.
-        if os.environ.get('CROSS_COMPILE') or GCC.is_dir():
-            raise
-    archive(GCC, f'https://github.com/RT-Thread/toolchains-ci/releases/download/v1.4/{GCC.name}.tar.gz',
-            'bd857242b7c64b1a98c56b35bc801864ac4205d03f383c7010a90c5d0bb9549a')
-    return cross_tool('gcc')
+    cc = cross_tool('gcc')
+    if hashlib.sha256(cc.read_bytes()).hexdigest() != GCC_SHA256:
+        raise ValueError(f'{cc}: expected HPMicro GCC {GCC_VERSION} (2023.10.18)')
+    nano = subprocess.check_output([cc, *ARCH, '-print-file-name=libc_nano.a'], text=True).strip()
+    if hashlib.sha256(Path(nano).read_bytes()).hexdigest() != NANO_SHA256:
+        raise ValueError(f'{nano}: expected HPMicro Newlib-nano (2023.10.18)')
+    return cc
 
 
 def build(mode, verbose=False):
@@ -92,8 +86,7 @@ def build(mode, verbose=False):
 
     rtt = rt_thread()
     generate(rtt, mode)
-    # SConscript changes directory; both RT-Thread and clangd locate Newlib via this driver.
-    cc = os.path.abspath(compiler())
+    cc = compiler()
     archive(SDK, 'https://codeload.github.com/hpmicro/rtt-pkg-hpm-sdk/zip/refs/tags/v1.10.0',
             '7552d7b7354c804468e7597c5e2796371bbbd1e692933f85afa8fef183e1fed6')
     jobs = len(os.sched_getaffinity(0))
