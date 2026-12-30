@@ -22,8 +22,8 @@ class Commands(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         shutil.copy('run.sh', self.root)
-        # Only the standard Linux tools needed by the standalone shell CLI.
-        for tool in ('bash', 'flock', 'stty', 'timeout', 'printf'):
+        # No Python or build tools on PATH.
+        for tool in ('bash', 'flock', 'stty', 'timeout', 'printf', 'dirname', 'rm'):
             (self.root / tool).symlink_to(shutil.which(tool))
         self.env = {'PATH': str(self.root)}
 
@@ -61,6 +61,26 @@ class Commands(unittest.TestCase):
                          [UID, str(self.root / 'app.bin')])
         self.assertEqual(self.invoke('test', 'uart', '--cross', '--seconds=7', '--dap').splitlines()[2:],
                          ['', '--cross', '7', '--dap'])
+
+    def test_clean_preserves_evidence_and_dependencies(self):
+        self.invoke('clean', status=1)  # Standalone run.sh must not clean an unrelated directory.
+        (self.root / 'requirements.txt').touch()
+        (self.root / 'tools/build').mkdir(parents=True)
+        (self.root / 'tools/build/prepare.py').touch()
+        remove = ['build/release', 'build/debug', 'build/loop']
+        keep = ['build/runs', 'build/symbols', 'build/other', 'packages', '.venv']
+        for name in remove + keep:
+            (self.root / name).mkdir(parents=True)
+            (self.root / name / 'marker').touch()
+        (self.root / '.sconsign.dblite').touch()
+        self.invoke('clean', 'debug', status=2)
+        self.assertTrue((self.root / 'build/debug/marker').exists())
+        self.invoke('clean')
+        self.invoke('clean')
+        for name in remove + ['.sconsign.dblite']:
+            self.assertFalse((self.root / name).exists())
+        for name in keep:
+            self.assertTrue((self.root / name / 'marker').exists())
 
     def test_flash_requires_explicit_boot_permission(self):
         default = self.invoke('flash').splitlines()

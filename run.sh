@@ -13,6 +13,7 @@ usage() {
         main) printf '%s\n' 'Usage: ./run.sh COMMAND [options]' \
             '  cli      Send one command to the V2 control port (e.g. cli info)' \
             '  build    Build Boot and App (default: release)' \
+            '  clean    Remove all build modes and the SCons cache' \
             '  flash    Build and flash via V1 → J6 (default: release, App only)' \
             '  update   Install and verify App over V2 USB' \
             '  log      Listen on J6 or decode a saved capture' \
@@ -29,6 +30,7 @@ usage() {
             '  upgrade  DESTRUCTIVE: interrupt and rewrite App on a dedicated V2' ;;
         cli) echo 'Usage: ./run.sh cli [--uid V2_SERIAL] COMMAND (info, stat 0, gpio get, help, …)' ;;
         build) echo 'Usage: ./run.sh build [release|debug|loop] [-v|--verbose]' ;;
+        clean) echo 'Usage: ./run.sh clean  # keeps build/runs, build/symbols, packages and .venv' ;;
         flash) echo 'Usage: ./run.sh flash [release|debug] [--with-boot] [--uid V1_SERIAL]'
                echo 'Default: release, App only. If Boot differs, stop before writing. --with-boot allows writing both images.' ;;
         update) echo 'Usage: ./run.sh update app.bin [--uid V2_SERIAL]  # App only, never Boot' ;;
@@ -83,13 +85,17 @@ cmd_cli() {
     printf '%s\n' "$reply"
 }
 
+checkout() {
+    cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+    [[ -f requirements.txt && -f tools/build/prepare.py ]] || die 'developer commands require the full ailink checkout'
+}
+
 # Only developer tasks need Python. Pin each task's dependencies from one file.
 run_py() {
     local module=$1 deps=$2 stamp=.venv/.deps-${2// /-}
     local packages
     shift 2
-    cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
-    [[ -f requirements.txt && -f tools/build/prepare.py ]] || die 'developer commands require the full ailink checkout'
+    checkout
     export PYTHONDONTWRITEBYTECODE=1
     if [[ ! -x .venv/bin/python || ! -x .venv/bin/pip ]]; then
         python3 -m venv .venv >&2
@@ -108,7 +114,7 @@ main() {
     local args=()
     case $action in
         help|-h|--help) usage main; return ;;
-        cli|build|flash|update|log) ;;
+        cli|build|clean|flash|update|log) ;;
         test)
             shift
             action=${1-offline}
@@ -132,7 +138,7 @@ main() {
             *) args+=("$arg"); continue ;;
         esac
         case $action:$arg in
-            build:--uid|offline:--uid) invalid "unexpected --uid for $action" ;;
+            build:--uid|clean:--uid|offline:--uid) invalid "unexpected --uid for $action" ;;
             *:--uid)
                 [[ -z $uid && ${1-} =~ ^[^[:space:]-][^[:space:]]*$ ]] || invalid 'expected one serial number after --uid'
                 uid=$1; shift ;;
@@ -175,6 +181,14 @@ main() {
     esac
 
     case $action in
+        clean)
+            checkout
+            [[ ! -L build ]] || die 'refusing to clean through a build symlink'
+            rm -rf -- build/{release,debug,loop}
+            rm -f -- .sconsign.dblite
+            local ok=OK
+            if [[ -t 1 && -z ${NO_COLOR-} && ${TERM-} != dumb ]]; then ok=$'\033[1;32mOK\033[0m'; fi
+            echo "$ok  Cleaned release, debug, loop and SCons cache" ;;
         update) run_py tools.host.update pyserial "$uid" "$file" ;;
         log)
             local deps=pyelftools
