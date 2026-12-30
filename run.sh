@@ -11,13 +11,14 @@ invalid() { printf 'ailink: %s\n' "$1" >&2; exit 2; }
 usage() {
     case $1 in
         main) printf '%s\n' 'Usage: ./run.sh COMMAND [options]' \
-            '  cli      Send one command to the V2 control port (e.g. cli info)' \
-            '  build    Build Boot and App (default: release)' \
-            '  clean    Remove all build modes and the SCons cache' \
-            '  flash    Build and flash via V1 → J6 (default: release, App only)' \
-            '  update   Install and verify App over V2 USB' \
-            '  log      Listen on J6 or decode a saved capture' \
-            '  test     Run offline checks or one explicit hardware test' \
+            '  cli         Send one command to the V2 control port (e.g. cli info)' \
+            '  build       Build Boot and App (default: release)' \
+            '  menuconfig  Configure RT-Thread for the App (all build modes)' \
+            '  clean       Remove all build modes and the SCons cache' \
+            '  flash       Build and flash via V1 → J6 (default: release, App only)' \
+            '  update      Install and verify App over V2 USB' \
+            '  log         Listen on J6 or decode a saved capture' \
+            '  test        Run offline checks or one explicit hardware test' \
             'Use -h after a command for details.' ;;
         test) printf '%s\n' 'Usage: ./run.sh test [TEST] [options]' \
             '  offline  Native C and Python checks (default, no hardware)' \
@@ -30,7 +31,8 @@ usage() {
             '  upgrade  DESTRUCTIVE: interrupt and rewrite App on a dedicated V2' ;;
         cli) echo 'Usage: ./run.sh cli [--uid V2_SERIAL] COMMAND (info, stat 0, gpio get, help, …)' ;;
         build) echo 'Usage: ./run.sh build [release|debug|loop] [-v|--verbose]  # -v shows compiler commands' ;;
-        clean) echo 'Usage: ./run.sh clean  # keeps build/runs, build/symbols, packages and .venv' ;;
+        menuconfig) echo 'Usage: ./run.sh menuconfig  # edit build/.config for the App; remove it to restore defaults' ;;
+        clean) echo 'Usage: ./run.sh clean  # keeps build/.config, build/runs, build/symbols, packages and .venv' ;;
         flash) echo 'Usage: ./run.sh flash [release|debug] [--with-boot] [--uid V1_SERIAL]'
                echo 'Default: release, App only. If Boot differs, stop before writing. --with-boot allows writing both images.' ;;
         update) echo 'Usage: ./run.sh update app.bin [--uid V2_SERIAL]  # App only, never Boot' ;;
@@ -114,7 +116,7 @@ main() {
     local args=() build_deps='SCons pyelftools kconfiglib'
     case $action in
         help|-h|--help) usage main; return ;;
-        cli|build|clean|flash|update|log) ;;
+        cli|build|menuconfig|clean|flash|update|log) ;;
         test)
             shift
             action=${1-offline}
@@ -138,7 +140,7 @@ main() {
             *) args+=("$arg"); continue ;;
         esac
         case $action:$arg in
-            build:--uid|clean:--uid|offline:--uid) invalid "unexpected --uid for $action" ;;
+            build:--uid|menuconfig:--uid|clean:--uid|offline:--uid) invalid "unexpected --uid for $action" ;;
             *:--uid)
                 [[ -z $uid && ${1-} =~ ^[^[:space:]-][^[:space:]]*$ ]] || invalid 'expected one serial number after --uid'
                 uid=$1; shift ;;
@@ -181,6 +183,7 @@ main() {
     esac
 
     case $action in
+        menuconfig) run_py tools.build.config kconfiglib ;;
         clean)
             checkout
             [[ ! -L build ]] || die 'refusing to clean through a build symlink'

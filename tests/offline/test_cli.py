@@ -62,6 +62,15 @@ class Commands(unittest.TestCase):
         self.assertEqual(self.invoke('test', 'uart', '--cross', '--seconds=7', '--dap').splitlines()[2:],
                          ['', '--cross', '7', '--dap'])
 
+    def test_menuconfig(self):
+        self.assertEqual(self.invoke('menuconfig').splitlines(), ['tools.build.config', 'kconfiglib'])
+        self.assertIn('build/.config', self.invoke('menuconfig', '-h'))
+        for command in (['build'], ['flash'], ['test', 'fault']):
+            self.assertIn('kconfiglib', self.invoke(*command).splitlines()[1].split())
+        for args in (['menu'], ['menuconfig', 'debug'], ['menuconfig', '--uid', UID], ['menuconfig', '-v']):
+            self.invoke(*args, status=2)
+        self.assertFalse((self.root / '.venv').exists())
+
     def test_clean_preserves_evidence_and_dependencies(self):
         self.invoke('clean', status=1)  # Standalone run.sh must not clean an unrelated directory.
         (self.root / 'requirements.txt').touch()
@@ -72,6 +81,8 @@ class Commands(unittest.TestCase):
         for name in remove + keep:
             (self.root / name).mkdir(parents=True)
             (self.root / name / 'marker').touch()
+        config = self.root / 'build/.config'
+        config.write_text('CONFIG_RT_USING_MEMPOOL=y\n')
         files = ['build/compile_commands.json', '.sconsign.dblite']
         for name in files:
             (self.root / name).touch()
@@ -79,6 +90,7 @@ class Commands(unittest.TestCase):
         self.assertTrue((self.root / 'build/debug/marker').exists())
         self.invoke('clean')
         self.invoke('clean')
+        self.assertEqual(config.read_text(), 'CONFIG_RT_USING_MEMPOOL=y\n')
         for name in remove + files:
             self.assertFalse((self.root / name).exists())
         for name in keep:
