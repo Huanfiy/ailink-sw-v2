@@ -27,7 +27,7 @@ sudo apt install python3-venv build-essential git curl unzip
 ./run.sh build    # 生成 build/release/ 下的 boot.bin 和 app.bin
 ```
 
-`./run.sh build` 默认增量构建。无需重编时显示 `Up to date`，仍列出两个镜像的路径、构建 ID 和内存占用。`./run.sh clean` 清理 Release、Debug、Loop 产物和 SCons 缓存，保留 `build/runs/`、`build/symbols/`、`packages/` 和 `.venv/`。
+`./run.sh build` 默认增量构建。无需重编时显示 `Up to date`，仍列出两个镜像的路径、构建 ID 和内存占用。`./run.sh clean` 清理 Release、Debug、Loop 产物、编译数据库和 SCons 缓存，保留 `build/runs/`、`build/symbols/`、`packages/` 和 `.venv/`。
 
 开发命令按需将 [Python 依赖](requirements.txt) 装到 `.venv`。构建时优先复用已有工具链，缺少的 GCC、RT-Thread v5.2.2 和 HPM SDK 自动下载到 `packages/`。
 

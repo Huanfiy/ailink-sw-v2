@@ -72,12 +72,14 @@ class Commands(unittest.TestCase):
         for name in remove + keep:
             (self.root / name).mkdir(parents=True)
             (self.root / name / 'marker').touch()
-        (self.root / '.sconsign.dblite').touch()
+        files = ['build/compile_commands.json', '.sconsign.dblite']
+        for name in files:
+            (self.root / name).touch()
         self.invoke('clean', 'debug', status=2)
         self.assertTrue((self.root / 'build/debug/marker').exists())
         self.invoke('clean')
         self.invoke('clean')
-        for name in remove + ['.sconsign.dblite']:
+        for name in remove + files:
             self.assertFalse((self.root / name).exists())
         for name in keep:
             self.assertTrue((self.root / name / 'marker').exists())

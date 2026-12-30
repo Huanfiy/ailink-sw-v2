@@ -15,7 +15,9 @@ soc = SDK / 'soc/HPM5300/HPM5301'
 usb = rtt / 'components/drivers/usb/cherryusb'
 started = monotonic()
 header(mode, GCC_VERSION)
-cc = ARGUMENTS['cc']
+
+# Clang tools resolve the GCC installation relative to the driver, not the editor's cwd.
+cc = os.path.abspath(ARGUMENTS['cc'])
 arch = ['-march=rv32imafc', '-mabi=ilp32f', '-mcmodel=medlow']
 # SCons passes in-tree sources as relative paths, external ones as absolute paths.
 maps = [f'{Path.cwd()}=.', f'{Dir(str(rtt)).path}=rt-thread']
@@ -30,6 +32,7 @@ base = Environment(
         '-g', '-std=gnu11', '-ffunction-sections', '-fdata-sections', '-fno-common',
         '-Werror=implicit-function-declaration'],
     LINKFLAGS=arch + ['--specs=nano.specs', '--specs=nosys.specs', '-nostartfiles', '-Wl,--gc-sections'])
+base.Tool('compilation_db')
 
 # Share source paths, never objects. Both images have their own defines and startup.
 Export('rtt', 'soc', 'usb', 'mode')
@@ -60,8 +63,9 @@ def link(name, recipe):
     return linked[0]
 
 
-boot = link('boot', 'bootloader/SConscript')
+# clangd uses the first command for a shared file. Keep both in the database.
 app = link('app', 'applications/SConscript')
+boot = link('boot', 'bootloader/SConscript')
 artifacts = base.Command([str(out / f) for f in ('boot.bin', 'app.bin', 'images.json')],
                          [boot, app], Action(emit, None))
 base.Depends(artifacts, ['board/layout.py', 'tools/build/images.py'])
@@ -74,4 +78,5 @@ def summary(target, source, env):
 
 summary_target = base.Alias('summary', [boot, app, *artifacts], Action(summary, None))
 AlwaysBuild(summary_target)
+base.Depends(summary_target, base.CompilationDatabase('build/compile_commands.json'))
 Default(summary_target)

@@ -185,7 +185,7 @@ main() {
             checkout
             [[ ! -L build ]] || die 'refusing to clean through a build symlink'
             rm -rf -- build/{release,debug,loop}
-            rm -f -- .sconsign.dblite
+            rm -f -- build/compile_commands.json .sconsign.dblite
             local ok=OK
             if [[ -t 1 && -z ${NO_COLOR-} && ${TERM-} != dumb ]]; then ok=$'\033[1;32mOK\033[0m'; fi
             echo "$ok  Cleaned release, debug, loop and SCons cache" ;;
