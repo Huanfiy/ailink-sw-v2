@@ -19,6 +19,7 @@
 | 对外说明 | [README.md](README.md) | ailink 定位、接口图、首次使用与许可 | 随用户可见行为更新 |
 | 协作事实速查 | [AGENTS.md](AGENTS.md) | AI 任务索引、修改与实板操作底线 | 随入口和边界同轮更新 |
 | 工程与贡献 | [CONTRIBUTING.md](CONTRIBUTING.md) | 构建、接板前提、测试选择与贡献流程；完整参数以 `./run.sh -h` 及子命令帮助为准 | 随工具和验证流程同轮更新 |
+| 编码约定 | [code-rules.md](code-rules.md) | 模块归属、接口设计与并发约束，不复述工具配置 | 随工程边界更新 |
 | 设计与协议 | [docs/architecture.md](docs/architecture.md) | 跨模块约束、USB、镜像、升级与控制协议 | 就地更新，始终对应当前实现 |
 | 实板证据 | [docs/validation.md](docs/validation.md) | 接线、测量条件、不可再生的实测结论及其边界 | 接线随硬件更新；测量保留条件，条件变化后不作当前结论 |
 | 变更记录 | git log | 改动的目的与影响（一笔一主题） | 永久，不改写 |

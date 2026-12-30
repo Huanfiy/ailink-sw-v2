@@ -42,6 +42,21 @@ sudo apt install python3-venv build-essential git curl unzip
 
 </details>
 
+<a id="clang"></a>
+
+### 固件开发与 Clang 工具
+
+新增模块先看[编码约定](code-rules.md)。每次构建时，[SCons](SConstruct) 都会为所选模式生成 `build/compile_commands.json`。共享源码保留两条编译命令：[clangd](.clangd) 默认按 App 解析，`clang-tidy` 检查两种上下文。Boot 专属源码始终按裸机解析。
+
+Clang 工具可选（LLVM 20 验证）。在仓库根目录执行 `./run.sh build` 后即可使用，例如：
+
+```bash
+clangd --check=applications/main.c
+clang-tidy -p build common/image.c
+```
+
+按 [.clang-format](.clang-format) 只格式化改动区域；[静态检查](.clang-tidy) 面向自有固件，不批量修改第三方代码。
+
 <a id="update"></a>
 
 ## 通过 USB 更新 App

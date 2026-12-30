@@ -4,7 +4,8 @@ HPM5301IEG1 (RV32) 自动化调试工具。独立裸机 Boot + RT-Thread App + L
 
 | 任务 | 先看 | 联动检查 |
 | --- | --- | --- |
-| 主机命令、依赖、CI | [参数与分派](run.sh)、[构建依赖](tools/build/prepare.py) | `help` 和 `cli` 保持单文件免 Python；[SConstruct](SConstruct)、[CLI 测试](tests/offline/test_cli.py)、[CI](.github/workflows/ci.yml) |
+| 主机命令、依赖、CI | [参数与分派](run.sh)、[构建依赖](tools/build/prepare.py) | `help` 和 `cli` 保持单文件免 Python；[CLI 测试](tests/offline/test_cli.py)、[CI](.github/workflows/ci.yml) |
+| 固件开发、构建 | [编码约定](code-rules.md)、[SConstruct](SConstruct) | [Boot](bootloader/SConscript)、[App](applications/SConscript)、[Clang 工具](CONTRIBUTING.md#clang) |
 | 分区、镜像、升级 | [布局](board/layout.py)、[封装](tools/build/images.py)、[双端校验](common/image.c) | [Boot](bootloader/)、[Flash](board/flash.c)、[USB 更新](tools/host/update.py) |
 | 枚举与端口选择 | [描述符](common/descriptors.c)、[端点](applications/usb_app.c) | [串口 CLI](run.sh)、[升级与实板测试](tools/host/device.py)、[描述符测试](tests/hil/descriptors.py) |
 | 控制、GPIO、统计 | [aicli](applications/aicli.c)、[控制口](common/control.c) | [引脚](board/user_io.c)、[诊断](applications/diag/) |
