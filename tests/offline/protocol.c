@@ -29,6 +29,13 @@ static void lines(void)
     assert(cli_feed(&line, '\n') == LINE_INVALID);
     for (int i = 0; i < 95; ++i) cli_feed(&line, 'b');
     assert(cli_feed(&line, '\n') == LINE_READY && strlen(line.text) == 95);
+
+    // CAN must poison a pending GPIO command, but not the following line.
+    for (const char *s = "gpio out G0 1"; *s; ++s) assert(cli_feed(&line, *s) == LINE_MORE);
+    assert(cli_feed(&line, 0x18) == LINE_MORE);
+    assert(cli_feed(&line, '\n') == LINE_INVALID);
+    for (const char *s = "info"; *s; ++s) assert(cli_feed(&line, *s) == LINE_MORE);
+    assert(cli_feed(&line, '\n') == LINE_READY && !strcmp(line.text, "info"));
 }
 
 static void packets(void)
@@ -48,6 +55,7 @@ static void packets(void)
 
 static uint8_t image[APP_SIZE], slot[APP_SIZE], reply_code;
 static unsigned length, erases, pages, commits;
+static bool expect_reboot;
 static jmp_buf reboot;
 
 bool app_flash_begin(void) { ++erases; memset(slot, 0xff, sizeof(slot)); return true; }
@@ -76,7 +84,11 @@ bool control_write(const void *src, uint16_t count)
 }
 void console_write(const char *s) { (void)s; }
 void console_hex(uint32_t value) { (void)value; }
-_Noreturn void control_restart(bool update) { assert(!update); longjmp(reboot, 1); }
+_Noreturn void control_restart(bool update)
+{
+    assert(expect_reboot && !update);
+    longjmp(reboot, 1);
+}
 
 static void packet(unsigned seq, const void *data, unsigned used, unsigned size, int corrupt)
 {
@@ -117,10 +129,12 @@ static void transfer(void)
     assert(reply_code == NAK);
     end_of_file();
     assert(reply_code == ACK && erases == 1 && !commits && slot[0] == 0xff);
+    expect_reboot = true;
     if (setjmp(reboot) == 0) {
         packet(0, "", 1, 128, 0);
         assert(0 && "expected restart");
     }
+    expect_reboot = false;
     assert(commits == 1 && !memcmp(image, slot, length));
 }
 

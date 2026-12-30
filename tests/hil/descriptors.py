@@ -45,9 +45,9 @@ def check(uid):
         if bulk != [mps] * 8:
             raise RuntimeError(f'unexpected bulk packet sizes at USB speed {dev.speed}: {bulk}')
         if (dev.product != 'ailink V2 CMSIS-DAP CLI-if04' or
-                usb.util.get_string(dev, cfg[(4, 0)].iInterface) != 'aicli'):
+                usb.util.get_string(dev, cfg[(4, 0)].iInterface) != 'aicli (send help)'):
             raise RuntimeError('unexpected iProduct or CLI interface name on if04')
-        print(f'{dev.serial_number}: {dev.product}, if04=aicli; '
+        print(f'{dev.serial_number}: {dev.product}, if04=aicli (send help); '
               f'BOS {len(bos)} B, MS OS 2.0 {len(ms)} B byte-exact; '
               f'3 CDC + WinUSB MI_06, bulk MPS {mps} B')
 

@@ -27,6 +27,26 @@ static void gpio_command(const char *args, char *reply, size_t size, uint32_t se
     strcpy(reply, "OK\r\n");
 }
 
+static const char *help_usage(const char *cmd)
+{
+    static const struct {
+        const char *name;
+        const char *reply;
+    } table[] = {
+        { "help", "OK usage=help [cmd]\r\n" },
+        { "info", "OK usage=info\r\n" },
+        { "caps", "OK usage=caps\r\n" },
+        { "about", "OK usage=about\r\n" },
+        { "stat", "OK usage=stat [0|1]\r\n" },
+        { "gpio", "OK usage=gpio get | gpio in G0..G7 | gpio out G0..G7 0|1\r\n" },
+        { "fw", "OK usage=fw update\r\n" },
+    };
+    for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); ++i) {
+        if (!strcmp(cmd, table[i].name)) return table[i].reply;
+    }
+    return "ERR unknown try=help\r\n";
+}
+
 static void respond(const char *line, bool invalid, uint32_t session)
 {
     char reply[CONTROL_PACKET];
@@ -38,20 +58,26 @@ static void respond(const char *line, bool invalid, uint32_t session)
     if (invalid) {
         strcpy(reply, "ERR line\r\n");
     } else if (!strcmp(line, "help")) {
-        strcpy(reply, "OK commands=help,info,stat,gpio get/in/out,fw update\r\n");
-    } else if (!strncmp(line, "gpio ", 5)) {
-        gpio_command(line + 5, reply, sizeof(reply), session);
+        strcpy(reply, "OK commands=help,info,caps,about,stat,gpio,fw usage=help <cmd>\r\n");
+    } else if (!strncmp(line, "help ", 5)) {
+        strcpy(reply, help_usage(line + 5));
     } else if (!strcmp(line, "info")) {
         rt_snprintf(reply, sizeof(reply), "OK board=ailink-v2 uid=%s build=%s\r\n", control_uid(), build_id);
+    } else if (!strcmp(line, "caps")) {
+        strcpy(reply, "OK proto=ailink/1 uart=2 gpio=8 swd=1\r\n");
+    } else if (!strcmp(line, "about")) {
+        strcpy(reply, "OK project=ailink author=huan url=https://ailink.huanfly.com\r\n");
     } else if (!strcmp(line, "stat")) {
         diag_stat(reply, sizeof(reply), -1);
     } else if (!strcmp(line, "stat 0") || !strcmp(line, "stat 1")) {
         diag_stat(reply, sizeof(reply), line[5] - '0');
+    } else if (!strncmp(line, "gpio ", 5)) {
+        gpio_command(line + 5, reply, sizeof(reply), session);
     } else if (!strcmp(line, "fw update")) {
         strcpy(reply, "OK reboot=boot\r\n");
         update = true;
     } else {
-        strcpy(reply, "ERR unknown\r\n");
+        strcpy(reply, "ERR unknown try=help\r\n");
     }
     uint32_t irq = board_usb_lock();
     bool queued = session == control_session() && control_write(reply, strlen(reply));

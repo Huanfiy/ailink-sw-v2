@@ -89,7 +89,7 @@ static const char *string(uint8_t speed, uint8_t index)
     static const char *const strings[] = {
         "\x09\x04", "ailink", PRODUCT, NULL,
 #ifdef __RTTHREAD__
-        "UART1", "UART2", "aicli", "ailink CMSIS-DAP v2",
+        "UART1", "UART2", "aicli (send help)", "ailink CMSIS-DAP v2",
 #else
         "YMODEM",
 #endif

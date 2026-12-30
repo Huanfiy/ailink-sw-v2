@@ -20,6 +20,10 @@ def _ports(uid):
             yield port
 
 
+def _is_aicli(interface):
+    return interface == 'aicli' or (interface or '').startswith('aicli ')
+
+
 def select(uid=None, mode=None, timeout=0):
     """Select exactly one App control port or Boot receiver, never a UART bridge."""
     deadline = time.monotonic() + timeout
@@ -27,7 +31,7 @@ def select(uid=None, mode=None, timeout=0):
         # App iProduct is a discovery hint, not a stable key across upgrades.
         # The App confirms its identity via info(). Boot has no CLI.
         found = [p for p in _ports(uid) if (mode is None or p.pid == mode) and
-                 ((p.pid == APP and p.interface == 'aicli') or
+                 ((p.pid == APP and _is_aicli(p.interface)) or
                   (p.pid, p.product, p.interface) == (BOOT, 'ailink V2 Boot', 'YMODEM'))]
         if len(found) > 1:
             raise RuntimeError('select one V2 with --uid: ' + ', '.join(p.serial_number for p in found))
