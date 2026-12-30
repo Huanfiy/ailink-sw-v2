@@ -5,19 +5,18 @@ from time import monotonic
 
 from SCons.Node import up_to_date
 from tools.build.images import emit, seal
-from tools.build.prepare import GCC_VERSION, RTT, SDK
+from tools.build.prepare import GCC_VERSION, SDK
 from tools.build.report import header, report
 
 mode = ARGUMENTS['mode']
 out = Path('build') / mode
-rtt = Path(os.environ.get('RTT_ROOT') or RTT).expanduser().resolve()
+rtt = Path(ARGUMENTS['rtt'])
 soc = SDK / 'soc/HPM5300/HPM5301'
 usb = rtt / 'components/drivers/usb/cherryusb'
 started = monotonic()
 header(mode, GCC_VERSION)
 
-# Clang tools resolve the GCC installation relative to the driver, not the editor's cwd.
-cc = os.path.abspath(ARGUMENTS['cc'])
+cc = ARGUMENTS['cc']
 arch = ['-march=rv32imafc', '-mabi=ilp32f', '-mcmodel=medlow']
 # SCons passes in-tree sources as relative paths, external ones as absolute paths.
 maps = [f'{Path.cwd()}=.', f'{Dir(str(rtt)).path}=rt-thread']
@@ -35,7 +34,7 @@ base = Environment(
 base.Tool('compilation_db')
 
 # Share source paths, never objects. Both images have their own defines and startup.
-Export('rtt', 'soc', 'usb', 'mode')
+Export('rtt', 'soc', 'usb', 'mode', 'out', 'arch')
 core, drivers = SConscript('board/SConscript', exports='base')
 image, control, cherry = SConscript('common/SConscript')
 

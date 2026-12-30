@@ -111,7 +111,7 @@ run_py() {
 
 main() {
     local action=${1-help} arg uid='' seconds='' with_boot='' paired='' cross='' dap='' verbose='' file='' mode
-    local args=()
+    local args=() build_deps='SCons pyelftools kconfiglib'
     case $action in
         help|-h|--help) usage main; return ;;
         cli|build|clean|flash|update|log) ;;
@@ -160,8 +160,8 @@ main() {
             (( ${#args[@]} <= 1 )) || invalid 'expected one build mode'
             mode=${args[0]-release}
             case $action:$mode in
-                build:release|build:debug|build:loop) run_py tools.build.prepare 'SCons pyelftools' "$mode" "$verbose" ;;
-                flash:release|flash:debug) run_py tools.host.flash 'SCons pyelftools pyserial pyusb' "$uid" "$mode" "$with_boot" ;;
+                build:release|build:debug|build:loop) run_py tools.build.prepare "$build_deps" "$mode" "$verbose" ;;
+                flash:release|flash:debug) run_py tools.host.flash "$build_deps pyserial pyusb" "$uid" "$mode" "$with_boot" ;;
                 *) invalid "unknown $action mode: $mode" ;;
             esac
             return ;;
@@ -202,7 +202,7 @@ main() {
             [[ ! $seconds =~ ^0+$ ]] || invalid '--seconds must be positive'
             run_py tests.hil.uart "pyserial${dap:+ pyusb}" "$uid" "$cross" "${seconds:-60}" "$dap" ;;
         rom) run_py tools.host.rom pyusb "$uid" ;;
-        fault) run_py tests.hil.fault 'SCons pyelftools pyserial pyusb' "$uid" ;;
+        fault) run_py tests.hil.fault "$build_deps pyserial pyusb" "$uid" ;;
         upgrade)
             [[ -n $uid ]] || invalid 'test upgrade requires --uid V2_SERIAL'
             run_py tests.hil.upgrade pyserial "$uid" "$file" ;;

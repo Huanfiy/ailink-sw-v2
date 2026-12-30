@@ -4,8 +4,9 @@ import sys
 from board import layout
 from tools.build.prepare import SDK
 
-Import('env', 'shared', 'mode', 'rtt')
+Import('env', 'shared', 'mode', 'out', 'rtt', 'arch')
 
+config = out / 'app'
 cpu = rtt / 'libcpu/risc-v/common'
 startup = rtt / 'bsp/hpmicro/hpm5301evklite/startup/HPM5301'
 if not (startup / 'startup.c').is_file():
@@ -13,10 +14,24 @@ if not (startup / 'startup.c').is_file():
 
 if mode == 'loop':
     env.Append(CPPDEFINES=['AILINK_UART_LOOP'])
-env.Append(CPPPATH=[str(rtt / 'include'), str(cpu), 'applications/dap', 'applications/dap/reference',
+env.Append(CPPPATH=[str(config), str(cpu), 'applications/dap', 'applications/dap/reference',
                     'board/dap', 'applications/usb_bridge', 'applications/diag'],
-           CPPDEFINES=['__RTTHREAD__'],
            LINKFLAGS=['-Wl,--wrap=SW_handler', '-Wl,--wrap=usbd_initialize'])
+
+# Use RT-Thread's source selection without handing it the BSP, CPU port or linker.
+sys.path.insert(0, str(rtt / 'tools'))
+import building
+import rtconfig
+
+RTT_ROOT = str(rtt)
+Export('RTT_ROOT', 'rtconfig')
+rtconfig.DEVICE = ' '.join(arch)
+rt = env.Clone(LINKFLAGS='')
+rt.Append(CPPDEFINES=['_REENT_SMALL'])  # newlib-nano ABI
+building.PrepareModuleBuilding(rt, RTT_ROOT, Dir('#' + str(config)).abspath)
+SConscript(str(rtt / 'src/SConscript'))
+SConscript(str(rtt / 'components/SConscript'), exports={'remove_components': []})
+env.Replace(CPPPATH=rt['CPPPATH'], CPPDEFINES=rt['CPPDEFINES'], LIBS=rt.get('LIBS', []))
 
 project, groups = shared(env)
 groups += [
@@ -26,20 +41,20 @@ groups += [
     (project, ['board/bridge_uart.c', 'applications/usb_bridge/bridge.c', 'applications/diag/diag.c',
                'board/lights.c']),
     (env, [SDK / 'drivers/src/hpm_gptmr_drv.c', SDK / 'drivers/src/hpm_dmav2_drv.c']),
-]
-
-# RT-Thread startup, CPU port and the kernel subset used by board/rtconfig.h.
-kernel = env.Clone()
-kernel.Append(CPPDEFINES=['__RT_KERNEL_SOURCE__'])
-core = 'clock components cpu_up defunct idle ipc irq kservice object scheduler_comm scheduler_up thread timer'
-klibc = 'kerrno kstdio kstring rt_vsnprintf_tiny'
-groups += [
     (env, [startup / 'startup.c', startup / 'trap.c', startup / 'toolchains/gcc/start.S',
            startup / 'toolchains/gcc/port_gcc.S', cpu / 'context_gcc.S', cpu / 'interrupt_gcc.S',
            cpu / 'cpuport.c', cpu / 'trap_common.c']),
-    (kernel, [rtt / 'src' / (s + '.c') for s in core.split()]),
-    (env, [rtt / 'src/klibc' / (s + '.c') for s in klibc.split()]),
 ]
+
+# DefineGroup deduplicates with a set. Stabilize link order and scope LOCAL_* to its group.
+for group in building.Projects:
+    if not group['src']:
+        continue
+    local = env.Clone()
+    for name, flags in group.items():
+        if name.startswith('LOCAL_'):
+            local.Append(**{name.removeprefix('LOCAL_'): env.Split(flags) if isinstance(flags, str) else flags})
+    groups.append((local, sorted(src.srcnode().abspath for src in group['src'])))
 
 script = 'board/app.ld'
 symbols = {'_app_entry': layout.APP_BASE + layout.PAGE_SIZE, '_app_limit': layout.APP_BASE + layout.APP_SIZE}

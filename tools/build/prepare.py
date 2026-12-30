@@ -44,8 +44,18 @@ def archive(dest, url, digest):
 
 
 def rt_thread():
-    if os.environ.get('RTT_ROOT') or RTT.is_dir():
-        return
+    external = os.environ.get('RTT_ROOT')
+    if not external and not RTT.is_dir():
+        fetch_rt_thread()
+    root = Path(external or RTT).expanduser().resolve()
+    required = ('tools/building.py', 'components/SConscript', 'libcpu/Kconfig', 'src/Kconfig')
+    if not all((root / path).is_file() for path in required):
+        hint = 'set RTT_ROOT to a complete v5.2.2 checkout' if external else f'move {RTT} aside and retry'
+        raise ValueError(f'incomplete RT-Thread tree: {root}; {hint}')
+    return root
+
+
+def fetch_rt_thread():
     print(f'Fetching {RTT.name} …', file=sys.stderr, flush=True)
     PACKAGES.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=PACKAGES) as tmp:
@@ -56,8 +66,8 @@ def rt_thread():
         rev = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=src, text=True).strip()
         if rev != 'ddf52e2cdd977f14fc04035c88672ac204aec713':
             raise RuntimeError(f'unexpected RT-Thread v5.2.2 commit: {rev}')
-        subprocess.run(['git', 'sparse-checkout', 'set', 'include', 'src', 'libcpu/risc-v/common',
-                        'bsp/hpmicro/hpm5301evklite', 'components/drivers/usb/cherryusb'], cwd=src, check=True)
+        subprocess.run(['git', 'sparse-checkout', 'set', 'include', 'src', 'tools', 'components',
+                        'libcpu/risc-v/common', 'bsp/hpmicro/hpm5301evklite'], cwd=src, check=True)
         src.rename(RTT)
 
 
@@ -78,13 +88,18 @@ def compiler():
 
 
 def build(mode, verbose=False):
-    cc = compiler()
-    rt_thread()
+    from tools.build.config import generate
+
+    rtt = rt_thread()
+    generate(rtt, mode)
+    # SConscript changes directory; both RT-Thread and clangd locate Newlib via this driver.
+    cc = os.path.abspath(compiler())
     archive(SDK, 'https://codeload.github.com/hpmicro/rtt-pkg-hpm-sdk/zip/refs/tags/v1.10.0',
             '7552d7b7354c804468e7597c5e2796371bbbd1e692933f85afa8fef183e1fed6')
     jobs = len(os.sched_getaffinity(0))
     flags = [] if verbose else ['--silent']
-    subprocess.run([sys.executable, '-m', 'SCons', '-Q', f'-j{jobs}', f'mode={mode}', f'cc={cc}', *flags], check=True)
+    subprocess.run([sys.executable, '-m', 'SCons', '-Q', f'-j{jobs}', f'mode={mode}',
+                    f'cc={cc}', f'rtt={rtt}', *flags], check=True)
 
 
 def programmer():
