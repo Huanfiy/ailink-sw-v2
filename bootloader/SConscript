@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+from board import layout
+
+Import('env', 'shared', 'soc')
+
+option = '{' + ','.join(hex(x) for x in layout.NOR_OPTION) + '}'
+env.Append(CPPDEFINES=[('NOR_OPTION', option), ('BOOT_SIZE', layout.BOOT_SIZE),
+                       ('SECTOR_SIZE', layout.SECTOR_SIZE), ('FLASH_BASE', layout.FLASH_BASE)],
+           LINKFLAGS=['-Wl,--wrap=irq_handler_trap'])
+
+startup = soc / 'toolchains'
+project, groups = shared(env)
+groups += [
+    (project, ['bootloader/main.c', 'bootloader/ymodem.c', 'board/flash.c']),
+    (env, [soc / 'boot/hpm_bootheader.c', soc / 'system.c',
+           startup / 'gcc/start.S', startup / 'reset.c', startup / 'trap.c']),
+]
+script = startup / 'gcc/flash_xip.ld'
+symbols = {'_flash_size': layout.BOOT_SIZE, '_stack_size': 8192, '_heap_size': 0}
+Return('groups', 'script', 'symbols')

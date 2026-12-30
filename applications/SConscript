@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: Apache-2.0
+import sys
+
+from board import layout
+from tools.build.prepare import SDK
+
+Import('env', 'shared', 'mode', 'rtt')
+
+cpu = rtt / 'libcpu/risc-v/common'
+startup = rtt / 'bsp/hpmicro/hpm5301evklite/startup/HPM5301'
+if not (startup / 'startup.c').is_file():
+    sys.exit('Set RTT_ROOT to RT-Thread v5.2.2')
+
+if mode == 'loop':
+    env.Append(CPPDEFINES=['AILINK_UART_LOOP'])
+env.Append(CPPPATH=[str(rtt / 'include'), str(cpu), 'applications/dap', 'applications/dap/reference',
+                    'board/dap', 'applications/usb_bridge', 'applications/diag'],
+           CPPDEFINES=['__RTTHREAD__'],
+           LINKFLAGS=['-Wl,--wrap=SW_handler', '-Wl,--wrap=usbd_initialize'])
+
+project, groups = shared(env)
+groups += [
+    (project, ['applications/main.c', 'applications/aicli.c', 'board/rt_board.c', 'board/user_io.c',
+               'applications/usb_app.c', 'applications/dap/probe.c', 'applications/dap/command.c']),
+    (env, ['applications/dap/reference/DAP.c', 'applications/dap/reference/SW_DP.c']),
+    (project, ['board/bridge_uart.c', 'applications/usb_bridge/bridge.c', 'applications/diag/diag.c',
+               'board/lights.c']),
+    (env, [SDK / 'drivers/src/hpm_gptmr_drv.c', SDK / 'drivers/src/hpm_dmav2_drv.c']),
+]
+
+# RT-Thread startup, CPU port and the kernel subset used by board/rtconfig.h.
+kernel = env.Clone()
+kernel.Append(CPPDEFINES=['__RT_KERNEL_SOURCE__'])
+core = 'clock components cpu_up defunct idle ipc irq kservice object scheduler_comm scheduler_up thread timer'
+klibc = 'kerrno kstdio kstring rt_vsnprintf_tiny'
+groups += [
+    (env, [startup / 'startup.c', startup / 'trap.c', startup / 'toolchains/gcc/start.S',
+           startup / 'toolchains/gcc/port_gcc.S', cpu / 'context_gcc.S', cpu / 'interrupt_gcc.S',
+           cpu / 'cpuport.c', cpu / 'trap_common.c']),
+    (kernel, [rtt / 'src' / (s + '.c') for s in core.split()]),
+    (env, [rtt / 'src/klibc' / (s + '.c') for s in klibc.split()]),
+]
+
+script = 'board/app.ld'
+symbols = {'_app_entry': layout.APP_BASE + layout.PAGE_SIZE, '_app_limit': layout.APP_BASE + layout.APP_SIZE}
+Return('groups', 'script', 'symbols')

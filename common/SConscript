@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+Import('usb')
+
+image = 'common/image.c'
+control = ['common/control.c', 'common/descriptors.c']
+cherry = [usb / 'core/usbd_core.c', usb / 'class/cdc/usbd_cdc_acm.c',
+          usb / 'port/hpmicro/usb_dc_hpm.c', usb / 'port/hpmicro/usb_glue_hpm.c']
+Return('image', 'control', 'cherry')

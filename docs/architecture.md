@@ -4,7 +4,7 @@
 
 ![ailink V2 背面与固件通路：USB-C 在 App 的三路 CDC 加 DAP 和 Boot 的单 CDC 之间切换；框出的 J6 通过 UART0、BOOT0 和 RESETN 独立工作](images/firmware.svg)
 
-[SConstruct](../SConstruct) 为 HPM5301 独立链接两个 RV32 镜像。Boot 裸机运行，App 使用 RT-Thread v5.2.2 的静态线程，不启用堆。两者共用 HPM SDK、CherryUSB 和不依赖 RTOS 的 [common/](../common/)。
+[SConstruct](../SConstruct) 为 HPM5301 分别编译、链接两个 RV32 镜像。[Boot](../bootloader/SConscript) 使用 SDK 裸机启动代码，[App](../applications/SConscript) 使用 RT-Thread v5.2.2 的静态线程，不启用堆。共享的 [板级驱动](../board/SConscript)、CherryUSB 和 [协议代码](../common/SConscript) 按各自镜像的宏独立编译。
 
 ## 1. 启动与日常升级
 

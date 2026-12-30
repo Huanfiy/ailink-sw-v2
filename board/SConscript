@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: Apache-2.0
+from board import layout
+from tools.build.prepare import SDK
+
+Import('base', 'soc', 'usb')
+
+base.Append(
+    CPPDEFINES=['HPM5301', 'FLASH_XIP=1', 'USE_NONVECTOR_MODE=1',
+                'DISABLE_IRQ_PREEMPTIVE=1', 'HPM_SDK_L1C_NO_REENTRANT=1',
+                ('BOARD_ID', layout.BOARD_ID), ('APP_MAGIC', layout.APP_MAGIC),
+                ('APP_HEADER_SIZE', layout.PAGE_SIZE), ('APP_BASE', layout.APP_BASE),
+                ('APP_SIZE', layout.APP_SIZE)],
+    CPPPATH=['board', 'common', str(soc), str(soc / 'boot'), str(soc.parent / 'ip'),
+             str(SDK / 'components/usb/device'), str(usb / 'core'), str(usb / 'common'),
+             str(usb / 'class/cdc'), str(usb / 'port/hpmicro'),
+             str(SDK / 'arch'), str(SDK / 'arch/riscv/l1c'), str(SDK / 'drivers/inc')])
+
+core = ['board/console.c', 'board/watchdog.c', 'board/fault_entry.S', 'board/fault.c', 'board/usb.c']
+drivers = [SDK / 'components/usb/device/hpm_usb_device.c', SDK / 'drivers/src/hpm_usb_drv.c',
+           SDK / 'drivers/src/hpm_ewdg_drv.c', soc / 'hpm_clock_drv.c', soc / 'hpm_sysctl_drv.c',
+           SDK / 'drivers/src/hpm_pllctlv2_drv.c', SDK / 'drivers/src/hpm_uart_drv.c',
+           SDK / 'arch/riscv/l1c/hpm_l1c_drv.c']
+Return('core', 'drivers')
