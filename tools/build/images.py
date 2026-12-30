@@ -103,7 +103,7 @@ def emit(target, source, env):
     stage('PACK', 'boot.bin + app.bin')
     boot_entry = layout.FLASH_BASE + 0x3000
     app_entry = layout.APP_BASE + layout.PAGE_SIZE
-    regions = [(layout.NOR_OPTION_ADDR, layout.APP_BASE, boot_entry),
+    regions = [(layout.NOR_OPTION_ADDR, layout.FLASH_BASE + layout.BOOT_SIZE, boot_entry),
                (app_entry, layout.APP_BASE + layout.APP_SIZE, app_entry)]
     manifest = {}
     for src, dest, (first, limit, entry) in zip(source, target, regions):

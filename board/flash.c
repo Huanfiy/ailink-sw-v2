@@ -7,8 +7,12 @@
 
 static xpi_nor_config_t config;
 extern const uint32_t nor_option[4];
-_Static_assert(APP_BASE % SECTOR_SIZE == 0 && APP_SIZE % SECTOR_SIZE == 0, "App sector boundary");
-_Static_assert(APP_BASE == FLASH_BASE + BOOT_SIZE, "Boot boundary");
+_Static_assert(BOOT_SIZE % SECTOR_SIZE == 0, "Boot sector boundary");
+_Static_assert(FLASH_BASE % SECTOR_SIZE == 0 && APP_BASE % SECTOR_SIZE == 0 && APP_SIZE % SECTOR_SIZE == 0,
+               "App sector boundary");
+_Static_assert(APP_BASE >= FLASH_BASE + BOOT_SIZE && APP_BASE - FLASH_BASE <= FLASH_SIZE &&
+                   APP_SIZE <= FLASH_SIZE - (APP_BASE - FLASH_BASE),
+               "App flash boundary");
 
 // No calls back to XIP while NOR is busy. Both the command parameters and
 // the source page live in DLM. The only indirect calls below are to BootROM.
@@ -24,7 +28,7 @@ static ATTR_RAMFUNC __attribute__((noinline)) hpm_stat_t configure(xpi_nor_confi
 static ATTR_RAMFUNC __attribute__((noinline)) hpm_stat_t modify(uint32_t offset, const uint32_t *page)
 {
     uint32_t irq = disable_global_irq(CSR_MSTATUS_MIE_MASK);
-    uint32_t address = BOOT_SIZE + offset; // ROM takes a NOR offset, not a CPU address.
+    uint32_t address = (APP_BASE - FLASH_BASE) + offset; // ROM takes a NOR offset, not a CPU address.
     hpm_stat_t rc;
     if (page) {
         rc = ROM_API_TABLE_ROOT->xpi_nor_driver_if->program(
@@ -51,7 +55,7 @@ bool app_flash_begin(void)
         .option1.U = nor_option[2], .option2.U = nor_option[3],
     };
     if (configure(&option) != status_success ||
-        !property(xpi_nor_property_total_size, BOOT_SIZE + APP_SIZE) ||
+        !property(xpi_nor_property_total_size, FLASH_SIZE) ||
         !property(xpi_nor_property_sector_size, SECTOR_SIZE) ||
         !property(xpi_nor_property_page_size, APP_HEADER_SIZE)) {
         return false;

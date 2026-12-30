@@ -11,14 +11,14 @@ import serial
 
 from board import layout
 from tools.build.images import app_image, archive_symbols
-from tools.host import dump, rom
+from tools.host import dump
 
 
 def images(mode):
     build = Path('build') / mode
     manifest = json.loads((build / 'images.json').read_text())
     result = {}
-    for name, origin, limit in [('boot', layout.NOR_OPTION_ADDR, layout.APP_BASE),
+    for name, origin, limit in [('boot', layout.NOR_OPTION_ADDR, layout.FLASH_BASE + layout.BOOT_SIZE),
                                 ('app', layout.APP_BASE, layout.APP_BASE + layout.APP_SIZE)]:
         data = (build / f'{name}.bin').read_bytes()
         meta = manifest[f'{name}.bin']
@@ -37,7 +37,7 @@ def program(run, tmp, name, data, *, write):
     # Only the fixed V2 partition is addressable. Preserve the prefix of the
     # first sector before the HPM NOR options. Never issue a chip erase.
     if name == 'boot':
-        base, limit, address = layout.FLASH_BASE, layout.APP_BASE, layout.NOR_OPTION_ADDR
+        base, limit, address = layout.FLASH_BASE, layout.FLASH_BASE + layout.BOOT_SIZE, layout.NOR_OPTION_ADDR
     elif name == 'app':
         base, limit, address = layout.APP_BASE, layout.APP_BASE + layout.APP_SIZE, layout.APP_BASE
     else:
@@ -118,6 +118,8 @@ def normal_boot(port, fw, path):
 
 
 def flash(uid, mode, *, with_boot):
+    from tools.host import rom
+
     fw = images(mode)
     with rom.board(uid) as (dev, tty), monitor_port(tty) as port:
         with rom.isp(dev, tty, port) as (run, tmp):

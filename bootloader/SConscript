@@ -5,7 +5,7 @@ Import('env', 'shared', 'soc')
 
 option = '{' + ','.join(hex(x) for x in layout.NOR_OPTION) + '}'
 env.Append(CPPDEFINES=[('NOR_OPTION', option), ('BOOT_SIZE', layout.BOOT_SIZE),
-                       ('SECTOR_SIZE', layout.SECTOR_SIZE), ('FLASH_BASE', layout.FLASH_BASE)],
+                       ('SECTOR_SIZE', layout.SECTOR_SIZE)],
            LINKFLAGS=['-Wl,--wrap=irq_handler_trap'])
 
 startup = soc / 'toolchains'
