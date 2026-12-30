@@ -1,0 +1,4 @@
+applications/dap/reference/**
+packages/**
+build/**
+.venv/**

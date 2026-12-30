@@ -1,0 +1,8 @@
+CompileFlags:
+  CompilationDatabase: build
+---
+# The offline harness is native C, not an RV32 firmware image.
+If:
+  PathMatch: tests/.*
+CompileFlags:
+  CompilationDatabase: None

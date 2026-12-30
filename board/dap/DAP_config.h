@@ -20,7 +20,7 @@
 // Account for the fixed GPIO and mcycle polling cost in each SWCLK half-cycle.
 #define IO_PORT_WRITE_CYCLES 8U
 #define DELAY_SLOW_CYCLES 1U
-#include "DAP.h"
+#include "dap_reference.h"
 
 uint8_t DAP_GetVendorString(char *s);
 uint8_t DAP_GetProductString(char *s);
