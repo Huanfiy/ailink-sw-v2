@@ -52,28 +52,34 @@ class Commands(unittest.TestCase):
             self.assertEqual(err, '')
             return out
 
-    def test_defaults_and_prefixes(self):
-        self.assertEqual(self.invoke('t').splitlines()[0], 'unittest')
-        self.assertEqual(self.invoke('t', 'us').splitlines()[0], 'tests.hil.descriptors')
-        self.assertEqual(self.invoke('b').splitlines()[2], 'release')
-        self.assertEqual(self.invoke('b', 'd').splitlines()[2], 'debug')
-        self.assertEqual(self.invoke('b', '-v', 'lo').splitlines()[2:], ['loop', '-v'])
-        self.assertEqual(self.invoke('d').splitlines()[2:], ['', ''])
-        self.assertEqual(self.invoke('dev', '--boot', '--uid', 'V1').splitlines()[2:], ['V1', '--boot'])
-        self.assertEqual(self.invoke('u', 'a b.bin').splitlines()[-1], str(self.root / 'a b.bin'))
-        self.assertEqual(self.invoke('t', 'up', 'app.bin', '--uid', UID).splitlines()[2:],
+    def test_dispatch(self):
+        self.assertEqual(self.invoke('test').splitlines()[0], 'unittest')
+        self.assertEqual(self.invoke('test', 'usb').splitlines()[0], 'tests.hil.descriptors')
+        self.assertEqual(self.invoke('build').splitlines()[2], 'release')
+        self.assertEqual(self.invoke('build', 'debug').splitlines()[2], 'debug')
+        self.assertEqual(self.invoke('build', '-v', 'loop').splitlines()[2:], ['loop', '-v'])
+        self.assertEqual(self.invoke('update', 'a b.bin').splitlines()[-1], str(self.root / 'a b.bin'))
+        self.assertEqual(self.invoke('test', 'upgrade', 'app.bin', '--uid', UID).splitlines()[2:],
                          [UID, str(self.root / 'app.bin')])
-        self.assertEqual(self.invoke('t', 'ua', '--cross', '--seconds=7', '--dap').splitlines()[2:],
+        self.assertEqual(self.invoke('test', 'uart', '--cross', '--seconds=7', '--dap').splitlines()[2:],
                          ['', '--cross', '7', '--dap'])
-        err = self.invoke('test', 'u', status=2)
-        for name in ('usb', 'uart', 'upgrade'):
-            self.assertIn(name, err)
+
+    def test_flash_requires_explicit_boot_permission(self):
+        default = self.invoke('flash').splitlines()
+        self.assertEqual(default[0], 'tools.host.flash')
+        self.assertEqual(default[2:], ['', 'release', ''])
+        self.assertEqual(self.invoke('flash', 'debug').splitlines()[2:], ['', 'debug', ''])
+        self.assertEqual(self.invoke('flash', '--with-boot').splitlines()[2:], ['', 'release', '--with-boot'])
+        self.assertEqual(self.invoke('flash', 'debug', '--uid', 'V1', '--with-boot').splitlines()[2:],
+                         ['V1', 'debug', '--with-boot'])
 
     def test_reject_before_dispatch(self):
-        for args in (['b', 'bad'], ['dev', '--bo'], ['dev', '--uid', ''], ['test', 'upgrade', 'app.bin'],
+        for args in (['f', 'd'], ['flash', 'd'], ['build', 'lo'], ['test', 'us'], ['dev'], ['flash', '--boot'],
+                     ['flash', '--uid', ''], ['flash', 'loop', '--with-boot'], ['flash', 'debug', 'release'],
+                     ['update', '--with-boot', 'app.bin'], ['test', 'upgrade', 'app.bin'],
                      ['test', 'upgrade', 'app.bin', '--uid', ' '], ['test', 'uart', '--seconds', '0'],
                      ['cli', 'info\nfw update'], ['cli', 'fw', 'update'], ['cli', 'x' * 96],
-                     ['cli', '非ASCII'], ['log', 'a.uart', '--uid', 'V1'], ['update', '--boot', 'app.bin']):
+                     ['cli', '非ASCII'], ['log', 'a.uart', '--uid', 'V1']):
             with self.subTest(args=args):
                 self.invoke(*args, status=2)
 

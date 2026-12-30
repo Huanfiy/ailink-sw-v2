@@ -13,11 +13,11 @@ usage() {
         main) printf '%s\n' 'Usage: ./run.sh COMMAND [options]' \
             '  cli      Send one command to the V2 control port (e.g. cli info)' \
             '  build    Build Boot and App (default: release)' \
+            '  flash    Build and flash via V1 → J6 (default: release, App only)' \
             '  update   Install and verify App over V2 USB' \
-            '  dev      Build and flash Debug via V1 → J6' \
             '  log      Listen on J6 or decode a saved capture' \
             '  test     Run offline checks or one explicit hardware test' \
-            'Use -h after a command for details. Commands and build modes accept unique prefixes.' ;;
+            'Use -h after a command for details.' ;;
         test) printf '%s\n' 'Usage: ./run.sh test [TEST] [options]' \
             '  offline  Native C and Python checks (default, no hardware)' \
             '  usb      Check App interfaces and USB descriptors' \
@@ -29,8 +29,9 @@ usage() {
             '  upgrade  DESTRUCTIVE: interrupt and rewrite App on a dedicated V2' ;;
         cli) echo 'Usage: ./run.sh cli [--uid V2_SERIAL] COMMAND (info, stat 0, gpio get, help, …)' ;;
         build) echo 'Usage: ./run.sh build [release|debug|loop] [-v|--verbose]' ;;
+        flash) echo 'Usage: ./run.sh flash [release|debug] [--with-boot] [--uid V1_SERIAL]'
+               echo 'Default: release, App only. If Boot differs, stop before writing. --with-boot allows writing both images.' ;;
         update) echo 'Usage: ./run.sh update app.bin [--uid V2_SERIAL]  # App only, never Boot' ;;
-        dev) echo 'Usage: ./run.sh dev [--uid V1_SERIAL] [--boot]  # --boot allows writing Boot for first install or recovery' ;;
         log) echo 'Usage: ./run.sh log [FILE.uart | --uid V1_SERIAL]' ;;
         offline) echo 'Usage: ./run.sh test offline  # no hardware' ;;
         usb) echo 'Usage: ./run.sh test usb [--uid V2_SERIAL]' ;;
@@ -41,19 +42,6 @@ usage() {
         rom) echo 'Usage: ./run.sh test rom [--uid V1_SERIAL]  # resets V2 via J6' ;;
         fault) echo 'Usage: ./run.sh test fault [--uid V1_SERIAL]  # resets and injects faults into matching Debug firmware' ;;
         upgrade) echo 'Usage: ./run.sh test upgrade app.bin --uid V2_SERIAL  # DESTRUCTIVE: dedicated V2 only' ;;
-    esac
-}
-
-resolve() {
-    local prefix=$1 name matches=()
-    shift
-    for name; do
-        if [[ $name == "$prefix"* ]]; then matches+=("$name"); fi
-    done
-    case ${#matches[@]} in
-        1) echo "${matches[0]}" ;;
-        0) invalid "unknown command or mode: $prefix" ;;
-        *) invalid "ambiguous prefix '$prefix': ${matches[*]}" ;;
     esac
 }
 
@@ -116,16 +104,22 @@ run_py() {
 }
 
 main() {
-    local action arg uid='' seconds='' boot='' paired='' cross='' dap='' verbose='' file='' mode
+    local action=${1-help} arg uid='' seconds='' with_boot='' paired='' cross='' dap='' verbose='' file='' mode
     local args=()
-    case ${1:-help} in help|-h|--help) usage main; return ;; esac
-    action=$(resolve "$1" cli build update dev log test)
-    shift
-    if [[ $action == test ]]; then
-        case ${1-offline} in help|-h|--help) usage test; return ;; esac
-        action=$(resolve "${1-offline}" offline usb dap gpio uart rom fault upgrade)
-        if (( $# )); then shift; fi
-    fi
+    case $action in
+        help|-h|--help) usage main; return ;;
+        cli|build|flash|update|log) ;;
+        test)
+            shift
+            action=${1-offline}
+            case $action in
+                help|-h|--help) usage test; return ;;
+                offline|usb|dap|gpio|uart|rom|fault|upgrade) ;;
+                *) invalid "unknown test: $action" ;;
+            esac ;;
+        *) invalid "unknown command: $action" ;;
+    esac
+    if (( $# )); then shift; fi
 
     # Validate the whole command before preparing dependencies or accessing hardware.
     while (( $# )); do
@@ -143,7 +137,7 @@ main() {
                 [[ -z $uid && ${1-} =~ ^[^[:space:]-][^[:space:]]*$ ]] || invalid 'expected one serial number after --uid'
                 uid=$1; shift ;;
             build:-v|build:--verbose) verbose=-v ;;
-            dev:--boot) boot=--boot ;;
+            flash:--with-boot) with_boot=--with-boot ;;
             gpio:--paired) paired=--paired ;;
             uart:--cross) cross=--cross ;;
             uart:--dap) dap=--dap ;;
@@ -156,10 +150,15 @@ main() {
 
     case $action in
         cli) cmd_cli "$uid" "${args[*]}"; return ;;
-        build)
+        build|flash)
             (( ${#args[@]} <= 1 )) || invalid 'expected one build mode'
-            mode=$(resolve "${args[0]-release}" release debug loop)
-            run_py tools.build.prepare 'SCons pyelftools' "$mode" "$verbose"; return ;;
+            mode=${args[0]-release}
+            case $action:$mode in
+                build:release|build:debug|build:loop) run_py tools.build.prepare 'SCons pyelftools' "$mode" "$verbose" ;;
+                flash:release|flash:debug) run_py tools.host.flash 'SCons pyelftools pyserial pyusb' "$uid" "$mode" "$with_boot" ;;
+                *) invalid "unknown $action mode: $mode" ;;
+            esac
+            return ;;
         update|upgrade|log)
             (( ${#args[@]} <= 1 )) || invalid 'expected one file'
             if (( ${#args[@]} )); then
@@ -177,7 +176,6 @@ main() {
 
     case $action in
         update) run_py tools.host.update pyserial "$uid" "$file" ;;
-        dev) run_py tools.host.dev 'SCons pyelftools pyserial pyusb' "$uid" "$boot" ;;
         log)
             local deps=pyelftools
             if [[ -z $file ]]; then deps+=' pyserial pyusb'; fi

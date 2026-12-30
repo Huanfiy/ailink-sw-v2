@@ -2,7 +2,7 @@
 
 import time
 
-from tools.host import dev, dump, rom
+from tools.host import dump, flash, rom
 
 EWDG0_RESET = 1 << 16
 
@@ -10,7 +10,7 @@ EWDG0_RESET = 1 << 16
 def exercise(port, fw, path, kind, command):
     begin = time.monotonic()
     port.write(b'!fault ' + command + b'\n')
-    startup = dev.capture(port, fw, path)
+    startup = flash.capture(port, fw, path)
     if not startup.reset_flags & EWDG0_RESET:
         raise RuntimeError(f'{kind}: no EWDG0 reset; see {path}')
     fault = startup.fault
@@ -35,11 +35,11 @@ def exercise(port, fw, path, kind, command):
 
 
 def check(uid):
-    fw, out = dev.images(), dump.run_dir()
-    with rom.board(uid) as (v1, tty), dev.monitor_port(tty) as port:
+    fw, out = flash.images('debug'), dump.run_dir()
+    with rom.board(uid) as (v1, tty), flash.monitor_port(tty) as port:
         for i in range(10):
             rom.reset(v1, False, port)
-            dev.normal_boot(port, fw, out / f'boot-{i:02d}.uart')
+            flash.normal_boot(port, fw, out / f'boot-{i:02d}.uart')
         print('10/10 hardware resets: Boot + App IDs match', flush=True)
         try:
             for kind, cmd in [('illegal', b'i'), ('assert', b'a'), ('badsp', b's'),
@@ -47,8 +47,8 @@ def check(uid):
                 exercise(port, fw, out / f'{kind}.uart', kind, cmd)
         finally:
             rom.reset(v1, False, port)
-            dev.normal_boot(port, fw, out / 'restored.uart')
-        if port.read(1) or dev.receive(port, b'BOOT ', timeout=2.5):
+            flash.normal_boot(port, fw, out / 'restored.uart')
+        if port.read(1) or flash.receive(port, b'BOOT ', timeout=2.5):
             raise RuntimeError('unexpected output after recovery')
         print('Normal startup restored; stable past watchdog timeout')
 

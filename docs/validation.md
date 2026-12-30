@@ -39,7 +39,7 @@ PC ── USB ──────────────────────
 
 [ROM 预检](../tools/host/rom.py)连续 3 轮进出 ISP 成功。每轮从 `0x80000400` 两次读取 16 B，内容一致。退出后 PB0、PB1 均为输入，BOOT0=0、RESETN=1。
 
-[烧录工具](../tools/host/dev.py)按分区写入后整段回读，与本地镜像逐字节比对。随后从 UART0 捕获 `BOOT → jump → READY`，核对 Boot 和 App 两个构建 ID。
+[分区烧录](../tools/host/flash.py)后整段回读，内容与本地镜像逐字节一致。UART0 输出 `BOOT → jump → READY`，Boot 和 App 构建 ID 均与镜像匹配。
 
 <details>
 <summary>ROM 返回值、NOR 参数与 J6 复位时序</summary>

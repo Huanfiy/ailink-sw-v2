@@ -93,8 +93,8 @@ sudo apt install python3-venv lrzsz    # Debian / Ubuntu
 | 场景 | 命令 | 操作与结果 |
 | --- | --- | --- |
 | 检查台架与 Flash | `./run.sh test rom` | 复位进入 ROM ISP，检查 NOR 并回读数据，不擦写 Flash |
-| 空板首刷、恢复或更换 Boot | `./run.sh dev --boot` | 构建 Debug，允许写入 **Boot 和 App** |
-| 日常 J6 开发 | `./run.sh dev` | 构建 Debug，只写 App，回读校验并等 `READY`。板上 Boot 与本地镜像不一致时停止 |
+| 空板首刷、恢复或更换 Boot | `./run.sh flash --with-boot` | 构建并烧录 Release **Boot 和 App**。Debug 组合用 `./run.sh flash debug --with-boot` |
+| 仅经 J6 更新 App | `./run.sh flash` 或 `./run.sh flash debug` | 默认 Release。板上 Boot 与所选构建不匹配时，写入前停止；匹配时只更新 App，回读校验并等 `READY` |
 | 捕获日志和异常 | `./run.sh log` | 在复现前启动，监听 UART0；按 Ctrl+C 释放台架后再执行其他 J6 命令 |
 | 故障恢复测试 | `./run.sh test fault` | 需匹配当前 Debug 的 Boot 和 App。执行 10 次硬复位并注入 5 类故障，不烧写 |
 

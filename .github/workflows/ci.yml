@@ -28,7 +28,7 @@ jobs:
         run: |
           shellcheck run.sh
           PATH=/nonexistent /bin/bash run.sh cli --help
-          ./run.sh dev --boot --help
+          ./run.sh flash --with-boot --help
           ./run.sh test upgrade --help
           test ! -e .venv
       - name: Test host tools and firmware protocols

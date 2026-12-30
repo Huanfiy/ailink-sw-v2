@@ -13,15 +13,14 @@ from board import layout
 from tools.build.images import app_image, archive_symbols
 from tools.host import dump, rom
 
-BUILD = Path('build/debug')
 
-
-def images():
-    manifest = json.loads((BUILD / 'images.json').read_text())
+def images(mode):
+    build = Path('build') / mode
+    manifest = json.loads((build / 'images.json').read_text())
     result = {}
     for name, origin, limit in [('boot', layout.NOR_OPTION_ADDR, layout.APP_BASE),
                                 ('app', layout.APP_BASE, layout.APP_BASE + layout.APP_SIZE)]:
-        data = (BUILD / f'{name}.bin').read_bytes()
+        data = (build / f'{name}.bin').read_bytes()
         meta = manifest[f'{name}.bin']
         if (int(meta['load'], 16) != origin or not 0 < len(data) <= limit - origin or
                 hashlib.sha256(data).hexdigest() != meta['sha256']):
@@ -29,7 +28,7 @@ def images():
         ident = meta['build_id']
         if name == 'app' and data != app_image(data[layout.PAGE_SIZE:], ident):
             raise ValueError('invalid App header or CRC')
-        archive_symbols(BUILD / f'{name}.elf', ident)
+        archive_symbols(build / f'{name}.elf', ident)
         result[name] = ident, data
     return result
 
@@ -62,7 +61,7 @@ def program(run, tmp, name, data, *, write):
         print(f'{name}: matched {length} B, skipped')
         return
     if not write:
-        raise RuntimeError('installed Boot differs; review and use dev --boot explicitly')
+        raise RuntimeError('installed Boot differs from selected build; no writes made (Boot requires --with-boot)')
     src = tmp / f'{name}.bin'
     src.write_bytes(expected)
     print(f'{name}: programming [{base:#010x}, {base + length:#010x})', flush=True)
@@ -118,11 +117,11 @@ def normal_boot(port, fw, path):
     return startup.raw
 
 
-def flash(uid, boot):
-    fw = images()
+def flash(uid, mode, *, with_boot):
+    fw = images(mode)
     with rom.board(uid) as (dev, tty), monitor_port(tty) as port:
         with rom.isp(dev, tty, port) as (run, tmp):
-            program(run, tmp, 'boot', fw['boot'][1], write=boot)
+            program(run, tmp, 'boot', fw['boot'][1], write=with_boot)
             program(run, tmp, 'app', fw['app'][1], write=True)
         raw = normal_boot(port, fw, dump.run_dir() / 'boot.uart')
         print(raw.decode(errors='replace'), end='')
@@ -132,7 +131,7 @@ if __name__ == '__main__':
     from tools import task
     from tools.build import prepare
 
-    with task() as (uid, boot):
-        prepare.build('debug')
+    with task() as (uid, mode, with_boot):
+        prepare.build(mode)
         prepare.programmer()
-        flash(uid or None, boot == '--boot')
+        flash(uid or None, mode, with_boot=with_boot == '--with-boot')
