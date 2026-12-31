@@ -33,6 +33,10 @@ App 枚举 3 路 CDC 和 1 个 CMSIS-DAP v2，共 7 个接口。8 个 bulk 端�
 
 通过 [USB YMODEM-1K](../tools/host/update.py) 将同一块板的 App 从 Release 切换到 Debug（60,612 B，`e14e828777a4d22a`），再刷回 Release。两次都观察到 App `1209:a152` → Boot 单 CDC `1209:a153` → App `1209:a152`，UID 不变，`info` 返回的构建 ID 与目标镜像一致。恢复 Release 后复测 USB 描述符与 SWD 读 ID 均通过。
 
+### 网页升级实测
+
+Linux、Chrome 159、USB HS，在本地工作台通过 WebUSB 连接同一块 V2。先用仓内工具写入 Debug App `be96848aed809528`，再由网页验证 [v1.0.0](https://github.com/Huanfiy/ailink-sw-v2/releases/tag/v1.0.0) 的 Ed25519 清单签名及 App 摘要，手动选择 Boot 串口，通过 WebSerial 传输 48,896 B。工作台重连后 UID 一致，App 构建 ID 为 `b27193f00d31c0d4`；独立控制口复核 `info`、`caps`、`gpio get` 及 USB 描述符通过。此项不涉及 Boot 写入或线上部署验证。
+
 <a id="uart"></a>
 
 ## 双串口与 SWD 并发

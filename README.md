@@ -62,13 +62,13 @@ gpio in G0
 ## 自动化与固件
 
 - **原生串口与自动化**：对外不提供本地封装脚本。终端、脚本和 AI 直接按 USB `iInterface` 首词 `aicli` 打开控制口，发送 `help` 自发现命令与语法；契约见 [`aicli v1`](docs/architecture.md#aicli-与-gpio)。本仓内开发、测试与升级使用 `./run.sh`（见[开发与贡献](CONTRIBUTING.md#cli)）。
-- **固件升级**：通过 USB [更新 App](CONTRIBUTING.md#update)。空板或 Boot 损坏请走 [J6 首刷](CONTRIBUTING.md#j6)。
+- **固件升级**：[网页工作台](https://ailink.huanfly.com/tool.html)可安装已签名的发行版 App，也可[下载发行包](https://github.com/Huanfiy/ailink-sw-v2/releases/latest)并[离线验签](CONTRIBUTING.md#验证发行包)。自行构建的 App 通过[仓内工具](CONTRIBUTING.md#update)安装。USB 只更新 App，首刷、恢复或更换 Boot 走 [J6](CONTRIBUTING.md#j6)。
 
 <a id="brand"></a>
 
 ## 品牌、来源与渠道
 
-项目统一入口为 [ailink.huanfly.com](https://ailink.huanfly.com)。原始开源设计与验证资料均以仓库公开内容为准：
+品牌说明、验证名录与销售渠道见官网[来源与认证](https://ailink.huanfly.com/brand.html)。原始开源设计与验证资料均以仓库公开内容为准：
 
 - **软件源码**：[Huanfiy/ailink-sw-v2](https://github.com/Huanfiy/ailink-sw-v2)（Apache-2.0，署名见 [NOTICE](NOTICE)）
 - **硬件源码**：[Huanfiy/ailink-hw-v2](https://github.com/Huanfiy/ailink-hw-v2)（CERN-OHL-P-2.0）
@@ -78,8 +78,8 @@ gpio in G0
 | --- | --- | --- |
 | 原始设计归属 | `ailink by huan` | 指向公开软硬件源码、[NOTICE](NOTICE) 与 V2 `about` 返回值；仅说明设计来源，不代表实物生产方或售后方 |
 | 通用工具兼容 | `<产品名> — Compatible with ailink` | 第三方自声明兼容 [`aicli v1`](docs/architecture.md#aicli-与-gpio)；改动硬件或固件的衍生板须使用自有 USB VID/PID、`board` 与 `iManufacturer` |
-| 官方兼容性验证 | `ailink Verified` | **暂未开放**。未来仅以官网静态清单收录的具体型号、硬件修订、固件版本与实测报告为准，不由设备自声明生效 |
-| 官方出品与售后 | `ailink Official` | **当前暂无官方在售渠道**。任何第三方生产、代工或销售的成品均由对应卖方或生产方自行承担质量与售后责任，不得仅凭开源固件、复刻硬件或 USB 描述符宣称为官方出品 |
+| 官方兼容性验证 | `ailink Verified` | 以[验证名录](https://ailink.huanfly.com/brand.html#verified)的型号、硬件修订、固件构建与实测报告为准，设备自声明不构成验证 |
+| 官方出品与售后 | `ailink Official` | 以[官方渠道](https://ailink.huanfly.com/brand.html#channels)为准。第三方成品由对应卖方或生产方承担质量与售后责任，不得仅凭开源固件、复刻硬件或 USB 描述符宣称为官方出品 |
 
 ## 许可
 

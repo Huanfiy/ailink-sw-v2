@@ -123,7 +123,7 @@
 | --- | --- | --- |
 | `help` / `help <cmd>` | `aicli v1` | `help` 单行列出顶层命令与模块名，末尾附 `usage=help <cmd>`；`help <cmd>` 单行返回 `OK usage=…`。V2 返回 `OK commands=help,info,caps,about,stat,gpio,fw usage=help <cmd>` |
 | 未知或非法行 | `aicli v1` | 非法字符或超长行返回 `ERR line`；未知命令或未知 `help <cmd>` 返回 `ERR unknown try=help` |
-| `info` | `aicli v1` | 必含 `board`、`uid`、`build`（非空、无空格、不含 `=` 的可打印 ASCII 标记）；调用方按键解析并忽略未知扩展键（允许可选 `vendor=…`）。V2 保持 `OK board=ailink-v2 uid=<32位HEX> build=<16位hex>` 不变 |
+| `info` | `aicli v1` | 必含 `board`、`uid`、`build`（非空、无空格、不含 `=` 的可打印 ASCII 标记）；调用方按键解析并忽略未知扩展键（可选 `vendor=…`、`hw_rev=…`；第三方验证名录按 `board`、`hw_rev`、`build` 精确匹配）。V2 返回 `OK board=ailink-v2 uid=<32位HEX> build=<16位hex>` |
 | `caps` | `aicli v1` | 必含 `proto=ailink/1 uart=N gpio=N swd=0\|1`（`uart` 非负整数、`gpio` 为 `0..8`、`swd` 为 `0` 或 `1`）；调用方按键解析并忽略未知扩展键，缺必填项、重复键、非法值或不支持的主版本视为不兼容。V2 返回 `OK proto=ailink/1 uart=2 gpio=8 swd=1` |
 | `gpio get` / `in` / `out` | `aicli v1` | `gpio=0` 时不提供；`1..8` 对应 `G0..G(N-1)`。`get` 返回 `OK dir=0x.. level=0x..`（bit 0–7 对应 G0–G7）；`out Gx 0\|1` 先预置电平再使能输出；`in Gx` 释放引脚；越界或非法参数返回 `ERR` 且不改变引脚状态 |
 | `about` | V2 扩展 | 返回 `OK project=ailink author=huan url=https://ailink.huanfly.com`（设计归属入口，不属第三方兼容门槛） |
