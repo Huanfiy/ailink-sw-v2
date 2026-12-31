@@ -56,6 +56,8 @@ class Commands(unittest.TestCase):
 
     def test_safe_dispatch(self):
         self.assertEqual(self.invoke('test').splitlines()[0], 'unittest')
+        self.env['AILINK_SIGNING_KEY'] = '/private/release.pem'
+        self.assertEqual(self.invoke('release', 'v2.0.0').splitlines(), ['tools.build.release', 'v2.0.0'])
         self.assertEqual(self.invoke('flash').splitlines(), ['tools.host.flash', '', 'release', ''])
         self.assertEqual(self.invoke('flash', 'debug', '--uid', 'V1', '--with-boot').splitlines(),
                          ['tools.host.flash', 'V1', 'debug', '--with-boot'])
@@ -88,7 +90,10 @@ class Commands(unittest.TestCase):
             self.assertTrue((self.root / name / 'marker').exists())
 
     def test_reject_before_dispatch(self):
-        for args in (['flash', '--boot'], ['flash', '--uid', ''], ['flash', 'loop', '--with-boot'],
+        self.invoke('release', 'v2.0.0', status=2)  # signing key not configured
+        self.env['AILINK_SIGNING_KEY'] = '/private/release.pem'
+        for args in (['release', 'v2/../x'], ['release', 'v2.0.0', '--uid', UID],
+                     ['flash', '--boot'], ['flash', '--uid', ''], ['flash', 'loop', '--with-boot'],
                      ['flash', 'debug', 'release'], ['menuconfig', 'debug'],
                      ['update', '--with-boot', 'app.bin'], ['test', 'upgrade', 'app.bin'],
                      ['test', 'upgrade', 'app.bin', '--uid', ' '], ['test', 'uart', '--seconds', '0'],

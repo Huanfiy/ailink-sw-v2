@@ -13,6 +13,7 @@ usage() {
         main) printf '%s\n' 'Usage: ./run.sh COMMAND [options]' \
             '  cli         Send one command to the V2 control port (e.g. cli info)' \
             '  build       Build Boot and App (default: release)' \
+            '  release     Build and sign a distribution without publishing it' \
             '  menuconfig  Configure RT-Thread for the App (all build modes)' \
             '  clean       Remove all build modes and the SCons cache' \
             '  flash       Build and flash via V1 → J6 (default: release, App only)' \
@@ -31,6 +32,7 @@ usage() {
             '  upgrade  DESTRUCTIVE: interrupt and rewrite App on a dedicated V2' ;;
         cli) echo 'Usage: ./run.sh cli [--uid V2_SERIAL] COMMAND (info, stat 0, gpio get, help, …)' ;;
         build) echo 'Usage: ./run.sh build [release|debug|loop] [-v|--verbose]  # -v shows compiler commands' ;;
+        release) echo 'Usage: AILINK_SIGNING_KEY=/path/to/private.pem ./run.sh release vX.Y.Z' ;;
         menuconfig) echo 'Usage: ./run.sh menuconfig  # edit build/.config for the App; remove it to restore defaults' ;;
         clean) echo 'Usage: ./run.sh clean  # keeps build/.config, build/runs, build/symbols, packages and .venv' ;;
         flash) echo 'Usage: ./run.sh flash [release|debug] [--with-boot] [--uid V1_SERIAL]'
@@ -126,7 +128,7 @@ main() {
     local args=()
     case $action in
         help|-h|--help) usage main; return ;;
-        cli|build|menuconfig|clean|flash|update|log) ;;
+        cli|build|release|menuconfig|clean|flash|update|log) ;;
         test)
             shift
             action=${1-offline}
@@ -150,7 +152,7 @@ main() {
             *) args+=("$arg"); continue ;;
         esac
         case $action:$arg in
-            build:--uid|menuconfig:--uid|clean:--uid|offline:--uid) invalid "unexpected --uid for $action" ;;
+            build:--uid|release:--uid|menuconfig:--uid|clean:--uid|offline:--uid) invalid "unexpected --uid for $action" ;;
             *:--uid)
                 [[ -z $uid && ${1-} =~ ^[^[:space:]-][^[:space:]]*$ ]] || invalid 'expected one serial number after --uid'
                 uid=$1; shift ;;
@@ -168,6 +170,10 @@ main() {
 
     case $action in
         cli) cmd_cli "$uid" "${args[*]}"; return ;;
+        release)
+            [[ ${#args[@]} == 1 && ${args[0]-} =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || invalid 'expected release vX.Y.Z'
+            [[ ${AILINK_SIGNING_KEY:-} == /* ]] || invalid 'set AILINK_SIGNING_KEY to an absolute path outside the checkout'
+            run_py tools.build.release build "${args[0]}" ;;
         build|flash)
             (( ${#args[@]} <= 1 )) || invalid 'expected one build mode'
             mode=${args[0]-release}

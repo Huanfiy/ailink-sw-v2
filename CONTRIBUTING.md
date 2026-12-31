@@ -22,8 +22,8 @@
 
 ```bash
 # Debian / Ubuntu
-sudo apt install python3-venv build-essential git curl unzip
-./run.sh test     # 离线回归，仅用本机 C 编译器和 Python
+sudo apt install python3-venv build-essential git curl unzip openssl
+./run.sh test     # 离线回归，使用本机 C 编译器、Python 和 OpenSSL 3
 ./run.sh build    # 生成 build/release/ 下的 boot.bin 和 app.bin
 ```
 
@@ -68,18 +68,40 @@ clang-tidy -p build common/image.c
 
 按 [.clang-format](.clang-format) 只格式化改动区域；[静态检查](.clang-tidy) 面向自有固件，不批量修改第三方代码。
 
+## 验证发行包
+
+从可信的源码副本取 [release-public.pem](release-public.pem)。在发行包目录中，先用 OpenSSL 3 对 `manifest.json` 的原始字节验签，再按清单逐项核对镜像的 SHA-256：
+
+```bash
+openssl pkeyutl -verify -pubin -inkey /path/to/release-public.pem \
+  -rawin -in manifest.json -sigfile manifest.sig && sha256sum app.bin boot.bin
+```
+
+签名验证的是下载的发行包，不是设备自报的构建 ID 或硬件来源。
+
+## 签发发行包
+
+使用 OpenSSL 3 和仓库外的 Ed25519 私钥。由发布者在可信机器上生成并离线备份，**不要提交或上传私钥**。以下命令只在本地构建、签名，不推送或发布：
+
+```bash
+export AILINK_SIGNING_KEY="$HOME/.config/ailink/release.pem"
+./run.sh release v1.0.0
+```
+
+`build/dist/ailink-v1.0.0/` 包含 `boot.bin`、`app.bin`、`LICENSE`、`NOTICE` 和 [签名清单](tools/build/release.py)。`manifest.sig` 是对 `manifest.json` 原始字节的 Ed25519 分离签名；清单绑定版本、板型、各分区起点和长度（字节）、两镜像的构建 ID 与 SHA-256。发布时保持文件原样。
+
 <a id="update"></a>
 
 ## 通过 USB 更新 App
 
-**USB 只更新 App。** 空板或 Boot 损坏请走 [J6 首刷](#j6)。板上已有可用的 Boot 时，接上 USB-C，关闭控制口终端，在仓库根目录执行：
+**USB 只写 [App 分区](docs/architecture.md#布局与职责)，不改 Boot、Factory 或 FS。** 空板、Boot 损坏或更换 Boot 走 [J6](#j6)。[网页工作台](https://ailink.huanfly.com/tool.html)只下载并安装签名验证通过的 App；仓内工具允许自行构建的镜像。板上已有可用的 Boot 时，接上 USB-C，关闭控制口终端，在仓库根目录执行：
 
 ```bash
 sudo apt install python3-venv lrzsz    # Debian / Ubuntu
 ./run.sh update build/release/app.bin
 ```
 
-看到 `verified App` 即表示同一块板已运行指定版本，可以开始实板测试。多块板在线时，给 `update` 和下方测试加 `--uid <V2序列号>`。
+看到 `verified App` 表示重连后 UID 和设备报告的构建 ID 匹配，不代表已验证发行签名或实物来源。多块板在线时，给 `update` 和下方测试加 `--uid <V2序列号>`。
 
 [App 为单槽，不能回滚](docs/architecture.md#一条命令完成升级)。断刷后重跑同一条 `update`。
 
