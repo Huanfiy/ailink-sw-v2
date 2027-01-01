@@ -28,6 +28,22 @@ static void gpio_command(const char *args, char *reply, size_t size, uint32_t se
     strcpy(reply, "OK\r\n");
 }
 
+static void rgb_command(const char *args, char *reply, size_t size, uint32_t session)
+{
+    if (!strcmp(args, "get")) {
+        diag_rgb_t state = diag_rgb_get();
+        rt_snprintf(reply, size, "OK mode=%s rgb=%06X\r\n", state.manual ? "manual" : "auto", state.rgb);
+        return;
+    }
+    diag_rgb_t request = { .manual = strcmp(args, "auto") != 0 };
+    if (request.manual && !rgb_parse(args, &request.rgb)) {
+        rt_snprintf(reply, size, "ERR args\r\n");
+        return;
+    }
+    diag_rgb_set(session, request);
+    rt_snprintf(reply, size, "OK\r\n");
+}
+
 static const char *help_usage(const char *cmd)
 {
     static const struct {
@@ -41,6 +57,7 @@ static const char *help_usage(const char *cmd)
         { "cert", "OK usage=cert info | cert read\r\n" },
         { "stat", "OK usage=stat [0|1]\r\n" },
         { "gpio", "OK usage=gpio get | gpio in G0..G7 | gpio out G0..G7 0|1\r\n" },
+        { "rgb", "OK usage=rgb get | rgb RRGGBB | rgb auto\r\n" },
         { "fw", "OK usage=fw update\r\n" },
     };
     for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); ++i) {
@@ -56,13 +73,13 @@ size_t aicli_execute(const char *line, bool invalid, uint32_t session,
     if (invalid) {
         rt_snprintf(reply, size, "ERR line\r\n");
     } else if (!strcmp(line, "help")) {
-        rt_snprintf(reply, size, "OK commands=help,info,caps,about,stat,gpio,fw,cert usage=help <cmd>\r\n");
+        rt_snprintf(reply, size, "OK commands=help,info,caps,about,stat,gpio,fw,cert,rgb usage=help <cmd>\r\n");
     } else if (!strncmp(line, "help ", 5)) {
         rt_snprintf(reply, size, "%s", help_usage(line + 5));
     } else if (!strcmp(line, "info")) {
         rt_snprintf(reply, size, "OK board=ailink-v2 uid=%s build=%s\r\n", control_uid(), build_id);
     } else if (!strcmp(line, "caps")) {
-        rt_snprintf(reply, size, "OK proto=ailink/1 uart=2 gpio=8 swd=1 cert=1\r\n");
+        rt_snprintf(reply, size, "OK proto=ailink/1 uart=2 gpio=8 swd=1 cert=1 rgb=1\r\n");
     } else if (!strncmp(line, "cert ", 5)) {
         unit_cert_reply((const uint8_t *)FACTORY_BASE, FACTORY_UNIT_SIZE, line + 5, reply, size);
     } else if (!strcmp(line, "about")) {
@@ -73,7 +90,11 @@ size_t aicli_execute(const char *line, bool invalid, uint32_t session,
         diag_stat(reply, size, line[5] - '0');
     } else if (!strncmp(line, "gpio ", 5)) {
         gpio_command(line + 5, reply, size, session);
+    } else if (!strncmp(line, "rgb ", 4)) {
+        rgb_command(line + 4, reply, size, session);
     } else if (!strcmp(line, "fw update")) {
+        // The WS2812 retains its last color across an MCU reset. Release it before the ACK delay.
+        diag_rgb_set(session, (diag_rgb_t){0});
         rt_snprintf(reply, size, "OK reboot=boot\r\n");
         *reboot = true;
     } else {

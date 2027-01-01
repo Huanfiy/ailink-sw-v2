@@ -4,6 +4,36 @@
 #include "bridge.h"
 #include "diag.h"
 #include "lights.h"
+#include "usb.h"
+
+// CDC and WebUSB share one override. Only diag_tick drives the LED DMA.
+static diag_rgb_t rgb_request;
+static uint32_t rgb_session;
+
+void diag_rgb_set(uint32_t session, diag_rgb_t request)
+{
+    uint32_t irq = board_usb_lock();
+    if (session == control_session()) {
+        rgb_session = session;
+        rgb_request = request;
+    }
+    board_usb_unlock(irq);
+}
+
+diag_rgb_t diag_rgb_get(void)
+{
+    uint32_t irq = board_usb_lock();
+    diag_rgb_t state = rgb_request;
+    state.manual = state.manual && rgb_session == control_session();
+    uint16_t mps = control_mps();
+    board_usb_unlock(irq);
+    if (!state.manual) {
+        // Blue before enumeration, green at HS, cyan at FS.
+        const uint32_t level = 16;
+        state.rgb = level * (!mps ? 0x000001 : (mps == 512 ? 0x000100 : 0x000101));
+    }
+    return state;
+}
 
 void diag_tick(void)
 {
@@ -24,8 +54,7 @@ void diag_tick(void)
             }
         }
     }
-    uint16_t mps = control_mps();
-    lights_tick(mask, !mps ? 0x000008 : (mps == 512 ? 0x080000 : 0x080008));
+    lights_tick(mask, diag_rgb_get().rgb);
 }
 
 void diag_stat(char *dst, size_t size, int index)

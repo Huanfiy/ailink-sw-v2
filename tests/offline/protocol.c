@@ -23,6 +23,15 @@ static void lines(void)
     assert(!gpio_parse("out G8 0", &pin, &out, &high));
     assert(!gpio_parse("out G0 1 ", &pin, &out, &high));
     assert(!gpio_parse("in G0 0", &pin, &out, &high));
+
+    uint32_t rgb;
+    assert(rgb_parse("000000", &rgb) && rgb == 0);
+    assert(rgb_parse("FFFFFF", &rgb) && rgb == 0xffffff);
+    assert(rgb_parse("01aB9f", &rgb) && rgb == 0x01ab9f);
+    assert(!rgb_parse("fff", &rgb) && !rgb_parse("FFFFFF ", &rgb));
+    assert(!rgb_parse("0x1234", &rgb) && !rgb_parse("12345g", &rgb));
+    assert(rgb == 0x01ab9f);
+
     for (int i = 0; i < 96; ++i) cli_feed(&line, 'a');
     assert(cli_feed(&line, '\n') == LINE_INVALID);
     cli_feed(&line, 0);

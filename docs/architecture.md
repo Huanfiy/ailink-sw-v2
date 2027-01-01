@@ -121,14 +121,16 @@
 
 | 命令 | 归属 | 契约与 V2 行为 |
 | --- | --- | --- |
-| `help` / `help <cmd>` | `aicli v1` | `help` 单行列出顶层命令与模块名，末尾附 `usage=help <cmd>`；`help <cmd>` 单行返回 `OK usage=…`。V2 返回 `OK commands=help,info,caps,about,stat,gpio,fw,cert usage=help <cmd>` |
+| `help` / `help <cmd>` | `aicli v1` | `help` 单行列出顶层命令与模块名，末尾附 `usage=help <cmd>`；`help <cmd>` 单行返回 `OK usage=…`。V2 返回 `OK commands=help,info,caps,about,stat,gpio,fw,cert,rgb usage=help <cmd>` |
 | 未知或非法行 | `aicli v1` | 非法字符或超长行返回 `ERR line`；未知命令或未知 `help <cmd>` 返回 `ERR unknown try=help` |
 | `info` | `aicli v1` | 必含 `board`、`uid`、`build`（非空、无空格、不含 `=` 的可打印 ASCII 标记）；调用方按键解析并忽略未知扩展键（可选 `vendor=…`、`hw_rev=…`；第三方验证名录按 `board`、`hw_rev`、`build` 精确匹配）。V2 返回 `OK board=ailink-v2 uid=<32位HEX> build=<16位hex>` |
-| `caps` | `aicli v1` | 必含 `proto=ailink/1 uart=N gpio=N swd=0\|1`（`uart` 非负整数、`gpio` 为 `0..8`、`swd` 为 `0` 或 `1`）；调用方按键解析并忽略未知扩展键，缺必填项、重复键、非法值或不支持的主版本视为不兼容。V2 返回 `OK proto=ailink/1 uart=2 gpio=8 swd=1 cert=1`；`cert` 是可选的读取能力，不表示已签发 |
+| `caps` | `aicli v1` | 必含 `proto=ailink/1 uart=N gpio=N swd=0\|1`（`uart` 非负整数、`gpio` 为 `0..8`、`swd` 为 `0` 或 `1`）；调用方按键解析并忽略未知扩展键，缺必填项、重复键、非法值或不支持的主版本视为不兼容。V2 返回 `OK proto=ailink/1 uart=2 gpio=8 swd=1 cert=1 rgb=1`；`cert` 表示可读取凭证，不表示已签发；`rgb` 表示可接管 D8 状态灯 |
 | `gpio get` / `in` / `out` | `aicli v1` | `gpio=0` 时不提供；`1..8` 对应 `G0..G(N-1)`。`get` 返回 `OK dir=0x.. level=0x..`（bit 0–7 对应 G0–G7）；`out Gx 0\|1` 先预置电平再使能输出；`in Gx` 释放引脚；越界或非法参数返回 `ERR` 且不改变引脚状态 |
 | `about` | V2 扩展 | 返回 `OK project=ailink author=huan url=https://ailink.huanfly.com`（设计归属入口，不属第三方兼容门槛） |
 | `cert info` / `cert read` | V2 扩展 | [单台凭证](#unit)状态或完整签名记录。无写入命令 |
 | `stat` / `stat 0` / `stat 1` | V2 扩展 | 系统摘要 / 两路串口各自的线路参数、字节数和错误计数 |
+| `rgb RRGGBB` / `rgb auto` | V2 扩展 | 六位十六进制 RGB（不带 `#`，不分大小写）接管 D8，`000000` 为手动熄灯；`auto` 交还 USB 状态指示。成功返回 `OK`，非法参数返回 `ERR args` 且不改变模式或颜色 |
+| `rgb get` | V2 扩展 | 返回模式和目标颜色，如 `OK mode=manual rgb=FF8000` 或 `OK mode=auto rgb=001000`，不等同于物理回读 |
 | `fw update` | V2 扩展 | 应答 `OK reboot=boot` 完成后切到 Boot 的单 CDC 接收口 |
 
 `caps` 仅表示设备自声明的接口能力，不代表性能保证、官方认证或出品方身份；`stat`、`fw update`、镜像格式与 Boot 协议不纳入通用 v1 契约。
@@ -171,7 +173,9 @@ ailink.unit/1|kid|id|uid|board|hw_rev|manufacturer_id|batch_id|batch_size|manufa
 
 [统计](../applications/diag/diag.c)按 `out → tx` 和 `rx → in` 记录字节流。计数自启动累计，32 位自然回绕。`tx_hwm` 以槽为单位，`rx_hwm` 以字节为单位；`nak` 记录槽满次数，不是总线握手包数。
 
-[指示灯](../board/lights.c)每 10 ms 采样活动，低有效脉冲延展约 40 ms。`led` 低四位依次是 TX1、RX1、TX2、RX2。RGB 仅在状态改变时由 GPTMR0 触发 HDMA4 写 GPIO TOGGLE：等待枚举蓝、HS 绿、FS 青。`rgb_frames` 和 `rgb_err` 记录 DMA 完成与输出末态。
+[指示灯](../board/lights.c)每 10 ms 采样活动，低有效脉冲延展约 40 ms。`led` 低四位依次是 TX1、RX1、TX2、RX2，不受 `rgb` 控制。
+
+D8 自动模式下等待枚举为蓝、HS 为绿、FS 为青，点亮通道取 `16`。手动模式使用完整的 8 位通道值，CDC 与 WebUSB 共享同一个 USB 会话，关闭终端不释放；`rgb auto`、USB 复位、断连、重新配置或 `fw update` 恢复自动模式。主线程每 10 ms 取最新目标色，颜色变化时按 GRB 顺序由 GPTMR0 触发 HDMA4 写 GPIO TOGGLE。`rgb_frames` 和 `rgb_err` 记录 DMA 完成与输出末态。
 
 **Boot 和 App 的日志、异常转储都走 J6 UART0。** [异常入口](../board/fault_entry.S)先保存寄存器，再切换独立栈，限时轮询发送[转储](../board/fault.c)，不依赖调度器、USB、堆或日志锁。主机按[构建 ID 匹配符号并解码](validation.md#fault)。
 

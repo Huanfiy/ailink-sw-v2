@@ -31,6 +31,23 @@ static inline enum line_result cli_feed(cli_line_t *line, uint8_t ch)
     return LINE_MORE;
 }
 
+static inline bool rgb_parse(const char *args, uint32_t *rgb)
+{
+    uint32_t value = 0;
+    for (unsigned i = 0; i < 6; ++i) {
+        char c = args[i];
+        unsigned digit;
+        if (c >= '0' && c <= '9') digit = c - '0';
+        else if (c >= 'A' && c <= 'F') digit = c - 'A' + 10;
+        else if (c >= 'a' && c <= 'f') digit = c - 'a' + 10;
+        else return false;
+        value = (value << 4) | digit;
+    }
+    if (args[6]) return false;
+    *rgb = value;
+    return true;
+}
+
 static inline bool gpio_parse(const char *args, unsigned *index, bool *output, bool *high)
 {
     bool out = !strncmp(args, "out G", 5);

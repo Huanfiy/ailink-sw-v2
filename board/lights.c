@@ -45,7 +45,7 @@ void lights_init(void)
 
 // Called every 10 ms. A timer-paced DMA frame touches only PA03 and leaves
 // DIN low for the latch interval. No delay loops or frame-wide IRQ masking.
-void lights_tick(unsigned activity, uint32_t grb)
+void lights_tick(unsigned activity, uint32_t rgb)
 {
     HPM_GPIO0->DO[GPIO_DO_GPIOY].SET = (~activity) & 3;
     HPM_GPIO0->DO[GPIO_DO_GPIOY].CLEAR = activity & 3;
@@ -63,7 +63,9 @@ void lights_tick(unsigned activity, uint32_t grb)
         }
         ++frames;
     }
-    if (previous == grb) return;
+    if (previous == rgb) return;
+    // The WS2812 expects green, red, blue on the wire.
+    uint32_t grb = ((rgb & 0x00ff00) << 8) | ((rgb & 0xff0000) >> 8) | (rgb & 0x0000ff);
     // WS2812B-2020-V6: 0 = HLLL (317/950 ns), 1 = HHLL (633/633 ns).
     for (unsigned i = 0; i < 24; ++i) {
         bool one = grb & (1U << (23 - i));
@@ -81,7 +83,7 @@ void lights_tick(unsigned activity, uint32_t grb)
     gptmr_channel_reset_count(HPM_GPTMR0, 0);
     sending = dma_setup_handshake(HPM_HDMA, &dma, true) == status_success;
     if (sending) {
-        previous = grb;
+        previous = rgb;
         gptmr_start_counter(HPM_GPTMR0, 0);
     } else {
         ++errors;

@@ -31,6 +31,8 @@ OK board=ailink-v2 uid=… build=…
 
 `caps` 返回设备声明的能力，`about` 返回上游项目归属，`stat` 查看 USB 速率和串口计数，`gpio get` 读取 G0–G7 的方向与电平。
 
+当 `caps` 包含 `rgb=1` 时，用 `rgb RRGGBB` 接管 D8 状态灯：`rgb 200800` 为暖橙，`rgb FFFFFF` 为全亮白光，`rgb 000000` 熄灯。`rgb get` 查询模式和目标颜色。关闭终端后仍保持，发送 `rgb auto` 或重新插拔 USB 恢复状态指示。
+
 当 `caps` 包含 `cert=1` 时，可用 `cert info` 查看凭证区状态，用 `cert read` 读取[单台产测凭证](docs/architecture.md#unit)。在[设备与固件](https://ailink.huanfly.com/tool.html#device)中可本地验签。升级 App 不签发、不擦除凭证，未签发的设备也可正常工作。
 
 ## 连接目标板
