@@ -8,7 +8,9 @@
 
 #define DIN (1U << 3)
 #define RGB_DMA 4
-static uint32_t toggle[24 * 5] __attribute__((aligned(32)));
+// A pending reload can consume the first DMA word before the timer restarts.
+// Row 0 is all no-ops: keep DIN low until the requests are timer-paced.
+static uint32_t toggle[1 + 24][4] __attribute__((aligned(32)));
 static uint32_t previous = UINT32_MAX;
 static unsigned frames, errors;
 static bool sending;
@@ -35,7 +37,7 @@ void lights_init(void)
     gptmr_channel_config_t timer;
     gptmr_channel_get_default_config(HPM_GPTMR0, &timer);
     timer.enable_cmp_output = false;
-    timer.reload = 30; // 120 MHz / 30 = one DMA request per 250 ns
+    timer.reload = 38; // 120 MHz: 316.7 ns per DMA word, 1.267 us per bit.
     timer.dma_request_event = gptmr_dma_request_on_reload;
     gptmr_channel_config(HPM_GPTMR0, 0, &timer, false);
     dmamux_config(HPM_DMAMUX, RGB_DMA, HPM_DMA_SRC_GPTMR0_0, true);
@@ -51,22 +53,24 @@ void lights_tick(unsigned activity, uint32_t grb)
     HPM_GPIO0->DO[GPIO_DO_GPIOA].CLEAR = (activity & 12) << 6;
     if (sending) {
         gptmr_stop_counter(HPM_GPTMR0, 0);
+        sending = false;
         if (dma_get_remaining_transfer_size(HPM_HDMA, RGB_DMA) || (HPM_GPIO0->DI[GPIO_DI_GPIOA].VALUE & DIN)) {
             dma_disable_channel(HPM_HDMA, RGB_DMA);
             HPM_GPIO0->DO[GPIO_DO_GPIOA].CLEAR = DIN;
+            previous = UINT32_MAX;
             ++errors;
-        } else {
-            ++frames;
+            return; // Keep DIN low for the latch interval before retrying next tick.
         }
-        sending = false;
+        ++frames;
     }
     if (previous == grb) return;
-    previous = grb;
+    // WS2812B-2020-V6: 0 = HLLL (317/950 ns), 1 = HHLL (633/633 ns).
     for (unsigned i = 0; i < 24; ++i) {
         bool one = grb & (1U << (23 - i));
-        toggle[i * 5] = DIN;
-        toggle[i * 5 + 1] = one ? 0 : DIN;
-        toggle[i * 5 + 3] = one ? DIN : 0;
+        uint32_t *bit = toggle[i + 1];
+        bit[0] = DIN;
+        bit[1] = one ? 0 : DIN;
+        bit[2] = one ? DIN : 0;
     }
     dma_handshake_config_t dma = {
         .ch_index = RGB_DMA, .data_width = DMA_TRANSFER_WIDTH_WORD,
@@ -76,8 +80,12 @@ void lights_tick(unsigned activity, uint32_t grb)
     };
     gptmr_channel_reset_count(HPM_GPTMR0, 0);
     sending = dma_setup_handshake(HPM_HDMA, &dma, true) == status_success;
-    if (sending) gptmr_start_counter(HPM_GPTMR0, 0);
-    else ++errors;
+    if (sending) {
+        previous = grb;
+        gptmr_start_counter(HPM_GPTMR0, 0);
+    } else {
+        ++errors;
+    }
 }
 
 unsigned lights_pads(void)
