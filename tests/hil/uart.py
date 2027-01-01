@@ -108,7 +108,7 @@ def load(cli, streams, cross, seconds, dap_uid):
 
     def monitor_dap():
         from . import dap
-        dap.check(dap_uid, seconds, stop=stop)
+        return dap.check(dap_uid, seconds, stop=stop)
 
     polls = 0
     activity = 0
@@ -140,8 +140,7 @@ def load(cli, streams, cross, seconds, dap_uid):
                     report_at += 30
                 time.sleep(.05)
             ends = [f.result() for f in jobs[:2]]
-            if swd:
-                swd.result()
+            swd_result = swd.result() if swd else None
         finally:
             stop.set()
             after = [stat(cli, i) for i in (0, 1)]
@@ -159,6 +158,8 @@ def load(cli, streams, cross, seconds, dap_uid):
                 any(delta(s, before[i], k) != total for k in ('out', 'tx', 'rx', 'in')) or
                 not delta(s, before[i], 'zlp') or streams[i].in_waiting):
             raise RuntimeError(f'CDC{i}: sustained transfer failed')
+    return {'baud': RATE, 'bytes_per_path': total, 'bytes_per_second': [int(r * 1e6) for r in rates],
+            'swd': swd_result}
 
 
 def gating(cli, streams, cross):
@@ -216,8 +217,9 @@ def check(uid, cross, seconds, dap):
         streams = [stack.enter_context(serial.Serial(path, 115200, timeout=2, write_timeout=3, exclusive=True))
                    for path in device.uart_ports(ctrl)]
         packets(cli, streams, cross)
-        load(cli, streams, cross, seconds, uid if dap else None)
+        result = load(cli, streams, cross, seconds, uid if dap else None)
         gating(cli, streams, cross)
+        return result
 
 
 if __name__ == '__main__':

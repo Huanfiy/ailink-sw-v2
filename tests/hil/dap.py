@@ -52,7 +52,7 @@ class Probe:
             elapsed = time.monotonic() - start
             if elapsed >= seconds or (stop and stop.is_set()):
                 print(f'{reads} DPIDR block reads in {elapsed:.3f}s, queue depth {depth}')
-                return
+                return reads
 
     def check(self, uid, seconds, stop):
         depth = self.info(0xfe)
@@ -77,14 +77,15 @@ class Probe:
             print(f'DPIDR={int.from_bytes(dpidr, "little"):#010x}')
             if seconds:
                 self.command(0x11, struct.pack('<I', 8000000), b'\0')
-            self.blocks(dpidr, depth[0], seconds, stop)
+            reads = self.blocks(dpidr, depth[0], seconds, stop)
+            return {'dpidr': f'0x{int.from_bytes(dpidr, "little"):08x}', 'reads': reads}
         finally:
             self.command(3, expected=b'\0')  # Disconnect and release all three pins.
 
 
 def check(uid, seconds=0, stop=None):
     with raw_usb(uid) as dev:
-        Probe(dev).check(dev.serial_number, seconds, stop)
+        return Probe(dev).check(dev.serial_number, seconds, stop)
 
 
 if __name__ == '__main__':
