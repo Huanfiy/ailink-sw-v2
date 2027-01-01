@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <setjmp.h>
 #include "cli_line.h"
+#include "unit_cert.h"
 // Include the actual private state machines, not a parallel host implementation.
 #include "../../applications/dap/command.c"
 #include "../../bootloader/ymodem.c"
@@ -243,8 +244,42 @@ static void transfer(void)
     assert(commits == 1 && !memcmp(image, slot, length));
 }
 
-int main(void)
+static void certificate(const char *record)
 {
+    uint8_t sector[4096];
+    char reply[512];
+    memset(sector, 0xff, sizeof(sector));
+    unit_cert_reply(sector, sizeof(sector), "info", reply, sizeof(reply));
+    assert(!strcmp(reply, "OK state=empty\r\n"));
+    unit_cert_reply(sector, sizeof(sector), "read", reply, sizeof(reply));
+    assert(!strcmp(reply, "ERR empty\r\n"));
+    unit_cert_reply(sector, sizeof(sector), "write", reply, sizeof(reply));
+    assert(!strcmp(reply, "ERR args\r\n"));
+    assert(strlen(record) <= 496);
+    memcpy(sector, record, strlen(record));
+    unit_cert_reply(sector, sizeof(sector), "info", reply, sizeof(reply));
+    assert(!strcmp(reply, "OK state=present format=ailink.unit/1\r\n"));
+    unit_cert_reply(sector, sizeof(sector), "read", reply, sizeof(reply));
+    assert(!strncmp(reply, "OK cert=", 8) && !strncmp(reply + 8, record, strlen(record)));
+    assert(!strcmp(reply + 8 + strlen(record), "\r\n"));
+    unit_cert_reply(sector, sizeof(sector), "read", reply, 20);
+    assert(!strcmp(reply, "ERR size\r\n"));
+    sector[4095] = 0;
+    unit_cert_reply(sector, sizeof(sector), "read", reply, sizeof(reply));
+    assert(!strcmp(reply, "ERR corrupt\r\n"));
+    sector[4095] = 0xff;
+    sector[18] = '\n';
+    unit_cert_reply(sector, sizeof(sector), "read", reply, sizeof(reply));
+    assert(!strcmp(reply, "ERR corrupt\r\n"));
+    memset(sector, 'A', sizeof(sector));
+    unit_cert_reply(sector, sizeof(sector), "read", reply, sizeof(reply));
+    assert(!strcmp(reply, "ERR corrupt\r\n"));
+}
+
+int main(int argc, char **argv)
+{
+    assert(argc == 2);
+    certificate(argv[1]);
     length = fread(image, 1, sizeof(image), stdin);
     assert(length > 256 * 1024 && length < APP_SIZE);
     lines();

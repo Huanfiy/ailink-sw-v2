@@ -33,9 +33,11 @@ SConscript(str(rtt / 'src/SConscript'))
 SConscript(str(rtt / 'components/SConscript'), exports={'remove_components': []})
 env.Replace(CPPPATH=rt['CPPPATH'], CPPDEFINES=rt['CPPDEFINES'], LIBS=rt.get('LIBS', []))
 
+env.Append(CPPDEFINES=[('FACTORY_BASE', layout.FACTORY_BASE), ('FACTORY_UNIT_SIZE', layout.SECTOR_SIZE)])
 project, groups = shared(env)
 groups += [
-    (project, ['applications/main.c', 'applications/aicli.c', 'board/rt_board.c', 'board/user_io.c',
+    (project, ['applications/main.c', 'applications/aicli.c', 'applications/unit_cert.c',
+               'board/rt_board.c', 'board/user_io.c',
                'applications/usb_app.c', 'applications/dap/probe.c', 'applications/dap/command.c']),
     (env, ['applications/dap/reference/DAP.c', 'applications/dap/reference/SW_DP.c']),
     (project, ['board/bridge_uart.c', 'applications/usb_bridge/bridge.c', 'applications/diag/diag.c',

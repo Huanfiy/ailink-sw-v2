@@ -34,7 +34,7 @@
 | 分区 | 地址区间 | 大小 | 职责与隔离边界 |
 | --- | --- | --- | --- |
 | `Boot` | `0x80000000`–`0x8000E000` | 56 KiB | `boot.bin` 写入起点 `0x80000400`；SDK 的 `flash_xip.ld` 将 NOR 配置、ROM 启动头和启动代码分别放在 `+0x400`、`+0x1000`、`+0x3000`。仅经 J6 `--with-boot` 按 4 KiB 扇区擦写，严禁对首 64 KiB 整块擦除；启动时不校验 `Factory` |
-| `Factory` | `0x8000E000`–`0x80010000` | 8 KiB | 独立只读区（2×4 KiB），预留给单台产测凭证与板级校准数据；USB 升级与 FS 均不触碰 |
+| `Factory` | `0x8000E000`–`0x80010000` | 8 KiB | 首个 4 KiB 扇区存[单台产测凭证](#unit)，第二个 4 KiB 扇区留给校准。App 只读，USB 升级与 FS 均不触碰；不是硬件写保护 |
 | `App` | `0x80010000`–`0x800C0000` | 704 KiB | 64 KiB 块对齐（11 块）。`app.bin` 写入起点 `0x80010000`，首个 256 B 页为 [ALV2 镜像头](../common/image.h)，[App 入口](../board/app.ld) 为 `0x80010100`；Boot USB YMODEM 严格限定在此区间擦写 |
 | `FS` | `0x800C0000`–`0x80100000` | 256 KiB | 末尾 64 KiB 块对齐（4 块），预留给板载文件系统；USB 升级不触碰 |
 
@@ -121,18 +121,40 @@
 
 | 命令 | 归属 | 契约与 V2 行为 |
 | --- | --- | --- |
-| `help` / `help <cmd>` | `aicli v1` | `help` 单行列出顶层命令与模块名，末尾附 `usage=help <cmd>`；`help <cmd>` 单行返回 `OK usage=…`。V2 返回 `OK commands=help,info,caps,about,stat,gpio,fw usage=help <cmd>` |
+| `help` / `help <cmd>` | `aicli v1` | `help` 单行列出顶层命令与模块名，末尾附 `usage=help <cmd>`；`help <cmd>` 单行返回 `OK usage=…`。V2 返回 `OK commands=help,info,caps,about,stat,gpio,fw,cert usage=help <cmd>` |
 | 未知或非法行 | `aicli v1` | 非法字符或超长行返回 `ERR line`；未知命令或未知 `help <cmd>` 返回 `ERR unknown try=help` |
 | `info` | `aicli v1` | 必含 `board`、`uid`、`build`（非空、无空格、不含 `=` 的可打印 ASCII 标记）；调用方按键解析并忽略未知扩展键（可选 `vendor=…`、`hw_rev=…`；第三方验证名录按 `board`、`hw_rev`、`build` 精确匹配）。V2 返回 `OK board=ailink-v2 uid=<32位HEX> build=<16位hex>` |
-| `caps` | `aicli v1` | 必含 `proto=ailink/1 uart=N gpio=N swd=0\|1`（`uart` 非负整数、`gpio` 为 `0..8`、`swd` 为 `0` 或 `1`）；调用方按键解析并忽略未知扩展键，缺必填项、重复键、非法值或不支持的主版本视为不兼容。V2 返回 `OK proto=ailink/1 uart=2 gpio=8 swd=1` |
+| `caps` | `aicli v1` | 必含 `proto=ailink/1 uart=N gpio=N swd=0\|1`（`uart` 非负整数、`gpio` 为 `0..8`、`swd` 为 `0` 或 `1`）；调用方按键解析并忽略未知扩展键，缺必填项、重复键、非法值或不支持的主版本视为不兼容。V2 返回 `OK proto=ailink/1 uart=2 gpio=8 swd=1 cert=1`；`cert` 是可选的读取能力，不表示已签发 |
 | `gpio get` / `in` / `out` | `aicli v1` | `gpio=0` 时不提供；`1..8` 对应 `G0..G(N-1)`。`get` 返回 `OK dir=0x.. level=0x..`（bit 0–7 对应 G0–G7）；`out Gx 0\|1` 先预置电平再使能输出；`in Gx` 释放引脚；越界或非法参数返回 `ERR` 且不改变引脚状态 |
 | `about` | V2 扩展 | 返回 `OK project=ailink author=huan url=https://ailink.huanfly.com`（设计归属入口，不属第三方兼容门槛） |
+| `cert info` / `cert read` | V2 扩展 | [单台凭证](#unit)状态或完整签名记录。无写入命令 |
 | `stat` / `stat 0` / `stat 1` | V2 扩展 | 系统摘要 / 两路串口各自的线路参数、字节数和错误计数 |
 | `fw update` | V2 扩展 | 应答 `OK reboot=boot` 完成后切到 Boot 的单 CDC 接收口 |
 
 `caps` 仅表示设备自声明的接口能力，不代表性能保证、官方认证或出品方身份；`stat`、`fw update`、镜像格式与 Boot 协议不纳入通用 v1 契约。
 
 [GPIO](../board/user_io.c) 的 G0–G3 对应 PB13–10，G4–G7 对应 PA28–31。`LOOP_BACK` 用于回读本脚的实际电平。行缓冲、引脚写入和应答绑定同一 USB 会话。查询命令不改变引脚或启动状态；关闭终端保留输出，USB 复位、断连或升级则释放。
+
+<a id="unit"></a>
+
+### 单台产测凭证 `ailink.unit/1`
+
+[工位](https://github.com/Huanfiy/ailink-station)在同一轮全检通过后，经 J6 只向空白的 `0x8000E000` 扇区写入。记录从扇区首字节开始，不超过 496 字节，其后全部为 `0xFF`。没有凭证不影响启动、升级或工具能力。
+
+- `cert info` → `OK state=empty` 或 `OK state=present format=ailink.unit/1`。`present` 仅表示有可读的封装，不表示验签通过。
+- `cert read` → `OK cert=<记录>` 或 `ERR empty`。[读取实现](../applications/unit_cert.c)拒绝超长、控制字符、异常填充等损坏封装（`ERR corrupt`），不读校准扇区。
+
+记录由下列 23 个 ASCII 字段按固定顺序以 `|` 分隔。Ed25519 对前 22 个字段和它们之间的分隔符原样签名，不含最后的 `|`、签名、应答前缀、换行或 Flash 填充。参见[跨端测试向量](../tests/unit-v1.json)（测试公钥不在官方信任表中）。
+
+```text
+ailink.unit/1|kid|id|uid|board|hw_rev|manufacturer_id|batch_id|batch_size|manufactured_at|station_id|tested_at|issued_at|standard|boot|app|passed|mv|rates|reads|report_sha256|model_ref|signature
+```
+
+- `kid` 是签发公钥 SPKI DER 的 SHA-256 前 16 位小写十六进制；`id` 是 24 位小写十六进制随机编号；`uid` 为 32 位大写十六进制。`board=ailink-v2`，硬件、制造者、批次和工位标识为 1–16 字符的 ASCII 字母、数字、点、下划线或连字符，以字母或数字开头。`batch_size` 是批次总数，不是单机序号。
+- 生产日期用 `YYYY-MM-DD`，检测与签发时间用 Unix 秒。`boot`、`app` 是**受测时**的 16 位构建 ID；正常升级后的当前 App 不要求与之相同。`model_ref` 保留，当前固定为 `-`，不得据此授予型号认证。
+- `ALV2-QC-1.0` 的 `passed=3f` 按低位到高位表示供电、USB HS、双 UART、SWD、复位、GPIO 全通过。`mv` 依次为板内 3V3、输出 3V3、输出 5V、NRST 高/低/释放的整数毫伏，`rates` 为双向 B/s，两者均以逗号分隔。`reads` 是 DPIDR 读取次数。`report_sha256` 是原始 `report.json` 文件字节的 SHA-256 小写十六进制；`signature` 为无填充 Base64URL。
+
+[工作台](https://ailink.huanfly.com/tool.html#device)以独立的单台认证公钥验签，核对当前板型、UID 和吊销清单。签名证明该 UID 对应的出厂检测记录，不证明硬件不可复制、当前镜像来源或售后归属。
 
 ### CMSIS-DAP v2 的两个在途包
 

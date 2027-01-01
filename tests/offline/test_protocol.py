@@ -1,5 +1,6 @@
 """Build a temporary native protocol harness; no target, SDK or cross compiler."""
 
+import json
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -49,5 +50,6 @@ class Protocol(unittest.TestCase):
                             '-ffunction-sections', '-Wl,--gc-sections', f'-I{suite}', '-Iapplications',
                             '-Iapplications/dap/reference', '-Iboard/dap', '-Icommon', '-Iboard',
                             *(f'-D{k}={v}' for k, v in definitions.items()),
-                            suite / 'protocol.c', 'common/image.c', '-o', exe], check=True)
-            subprocess.run([exe], input=self.image, check=True)
+                            suite / 'protocol.c', 'common/image.c', 'applications/unit_cert.c', '-o', exe], check=True)
+            sample = json.loads((suite.parent / 'unit-v1.json').read_text())
+            subprocess.run([exe, sample['record']], input=self.image, check=True)

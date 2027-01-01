@@ -31,6 +31,8 @@ OK board=ailink-v2 uid=… build=…
 
 `caps` 返回设备声明的能力，`about` 返回上游项目归属，`stat` 查看 USB 速率和串口计数，`gpio get` 读取 G0–G7 的方向与电平。
 
+当 `caps` 包含 `cert=1` 时，可用 `cert info` 查看凭证区状态，用 `cert read` 读取[单台产测凭证](docs/architecture.md#unit)。在[设备与固件](https://ailink.huanfly.com/tool.html#device)中可本地验签。升级 App 不签发、不擦除凭证，未签发的设备也可正常工作。
+
 ## 连接目标板
 
 目标信号为 **3.3 V**。ailink 与目标板共地。目标板自供电时，`5V` 和 `3V3` 两个电源脚留空。
@@ -78,6 +80,7 @@ gpio in G0
 | --- | --- | --- |
 | 原始设计归属 | `ailink by huan` | 指向公开软硬件源码、[NOTICE](NOTICE) 与 V2 `about` 返回值；仅说明设计来源，不代表实物生产方或售后方 |
 | 通用工具兼容 | `<产品名> — Compatible with ailink` | 第三方自声明兼容 [`aicli v1`](docs/architecture.md#aicli-与-gpio)；改动硬件或固件的衍生板须使用自有 USB VID/PID、`board` 与 `iManufacturer` |
+| 单台出厂检测 | `Unit Verified` | 由[产测台](https://github.com/Huanfiy/ailink-station)签发，核对签名、UID 和[检测标准](https://ailink.huanfly.com/brand.html#qc)。仅适用于记录中的单台设备，不代替型号验证或渠道核验 |
 | 官方兼容性验证 | `ailink Verified` | 以[验证名录](https://ailink.huanfly.com/brand.html#verified)的型号、硬件修订、固件构建与实测报告为准，设备自声明不构成验证 |
 | 官方出品与售后 | `ailink Official` | 以[官方渠道](https://ailink.huanfly.com/brand.html#channels)为准。第三方成品由对应卖方或生产方承担质量与售后责任，不得仅凭开源固件、复刻硬件或 USB 描述符宣称为官方出品 |
 

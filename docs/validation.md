@@ -25,7 +25,11 @@ ROM 复位后，UART0 依次输出 `BOOT` → `BOOT jump` → `READY`，两个�
 
 App 枚举 3 路 CDC 和 1 个 CMSIS-DAP v2，共 7 个接口。8 个 bulk 端点最大包长均为 512 B。[描述符检查](../tests/hil/descriptors.py)确认 BOS（33 B）和 MS OS 2.0（178 B）逐字节匹配，描述符仅为 `MI_06` 指定 WinUSB。
 
-控制口 `if04` 的接口名为 `aicli (send help)`。`info` 返回板型 `ailink-v2` 和匹配的构建 ID，`caps` 返回 `OK proto=ailink/1 uart=2 gpio=8 swd=1`，`about` 返回项目、作者和官网入口。
+控制口 `if04` 的接口名为 `aicli (send help)`。`info` 返回板型 `ailink-v2` 和匹配的构建 ID，`caps` 声明两路 UART、八路 GPIO 和 SWD，`about` 返回项目、作者和官网入口。
+
+### 单台凭证与升级隔离
+
+Release App `968d0ea3c5722183`、Boot `f27af340b2446cbb`。实板 `caps` 声明 `cert=1`，空白区返回 `state=empty`。经 J6 写入后，`if04` 与 `MI_06` 的 `cert read` 均读出相同的 409 字节签名记录，`cert write` 被拒绝。经 USB 重装同版 App 后，再经 J6 回读整个 Factory 8 KiB：记录逐字节一致，尾部和第二扇区仍为原始擦除态。此项不验证非空校准数据的校准效果。
 
 <a id="update"></a>
 

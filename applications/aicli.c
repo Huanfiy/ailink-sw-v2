@@ -5,6 +5,7 @@
 #include "control.h"
 #include "image.h"
 #include "user_io.h"
+#include "unit_cert.h"
 #include "diag.h"
 #include "cli_line.h"
 #include "usb.h"
@@ -37,6 +38,7 @@ static const char *help_usage(const char *cmd)
         { "info", "OK usage=info\r\n" },
         { "caps", "OK usage=caps\r\n" },
         { "about", "OK usage=about\r\n" },
+        { "cert", "OK usage=cert info | cert read\r\n" },
         { "stat", "OK usage=stat [0|1]\r\n" },
         { "gpio", "OK usage=gpio get | gpio in G0..G7 | gpio out G0..G7 0|1\r\n" },
         { "fw", "OK usage=fw update\r\n" },
@@ -54,13 +56,15 @@ size_t aicli_execute(const char *line, bool invalid, uint32_t session,
     if (invalid) {
         rt_snprintf(reply, size, "ERR line\r\n");
     } else if (!strcmp(line, "help")) {
-        rt_snprintf(reply, size, "OK commands=help,info,caps,about,stat,gpio,fw usage=help <cmd>\r\n");
+        rt_snprintf(reply, size, "OK commands=help,info,caps,about,stat,gpio,fw,cert usage=help <cmd>\r\n");
     } else if (!strncmp(line, "help ", 5)) {
         rt_snprintf(reply, size, "%s", help_usage(line + 5));
     } else if (!strcmp(line, "info")) {
         rt_snprintf(reply, size, "OK board=ailink-v2 uid=%s build=%s\r\n", control_uid(), build_id);
     } else if (!strcmp(line, "caps")) {
-        rt_snprintf(reply, size, "OK proto=ailink/1 uart=2 gpio=8 swd=1\r\n");
+        rt_snprintf(reply, size, "OK proto=ailink/1 uart=2 gpio=8 swd=1 cert=1\r\n");
+    } else if (!strncmp(line, "cert ", 5)) {
+        unit_cert_reply((const uint8_t *)FACTORY_BASE, FACTORY_UNIT_SIZE, line + 5, reply, size);
     } else if (!strcmp(line, "about")) {
         rt_snprintf(reply, size, "OK project=ailink author=huan url=https://ailink.huanfly.com\r\n");
     } else if (!strcmp(line, "stat")) {

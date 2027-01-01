@@ -1,0 +1,50 @@
+{
+  "public_key_spki": "MCowBQYDK2VwAyEAhd5I1j7k6xzJvwwTqeNC+3fZwCS+Fnio3/E9+xwndwM=",
+  "report": {
+    "schema": "ailink.report/1",
+    "certificate_id": "00112233445566778899aabb",
+    "board": "ailink-v2",
+    "hw_rev": "2.0",
+    "uid": "1234567890ABCDEF1234567890ABCDEF",
+    "manufacturer_id": "TEST",
+    "station_id": "LAB",
+    "batch_id": "SAMPLE",
+    "batch_size": 1,
+    "manufactured_at": "2026-01-01",
+    "tested_at": 1780000000,
+    "standard": "ALV2-QC-1.0",
+    "station_version": "1.0.0",
+    "boot": "1234567890abcdef",
+    "app": "0123456789abcdef",
+    "passed": [
+      "power",
+      "usb_hs",
+      "uart_cross",
+      "swd",
+      "nrst",
+      "gpio_pairs"
+    ],
+    "volts": {
+      "board_3v3": 3.301,
+      "out_3v3": 3.297,
+      "out_5v": 4.951,
+      "nrst_idle": 3.339,
+      "nrst_low": 0.048,
+      "nrst_released": 3.338
+    },
+    "load": {
+      "baud": 10000000,
+      "bytes_per_path": 3000000,
+      "bytes_per_second": [
+        1000123,
+        999982
+      ],
+      "swd": {
+        "reads": 225678,
+        "dpidr": "0x2ba01477"
+      }
+    },
+    "kid": "14ea499f18a9b5cd"
+  },
+  "record": "ailink.unit/1|14ea499f18a9b5cd|00112233445566778899aabb|1234567890ABCDEF1234567890ABCDEF|ailink-v2|2.0|TEST|SAMPLE|1|2026-01-01|LAB|1780000000|1780000003|ALV2-QC-1.0|1234567890abcdef|0123456789abcdef|3f|3301,3297,4951,3339,48,3338|1000123,999982|225678|2c97abf821c13965ec5265e3aa92e65ff011d756be845911cd4fc824356c0875|-|CzFhPHMC869Ady-OIDnmgmfEdZlBRWvpI8fNcwhbIfFNlGZY60zsVITXuc1A8HpSqlZcx4yVD_atfa-J_oGiAA"
+}
